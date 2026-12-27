@@ -39,21 +39,22 @@ export const attacks = [
     "Fake reviews",
     "Inflate trust with fake accounts.",
     Star,
-    "Five test accounts submit signed five-star reviews for Vex without completing any work together.",
-    "Reject all five ratings and deduct 10 trust points.",
+    "Extra test accounts submit signed five-star reviews for Vex without completing any work together.",
+    "Reject the ratings and deduct 10 trust points.",
   ],
   [
     "bad",
     "Bad work",
     "Submit a false audit result.",
     FileWarning,
-    "Vex gets an audit assignment and submits a signed result containing an invented invoice ID. A separate check reads the original invoices.",
+    "Vex accepts an isolated audit assignment and signs a false duplicate list. A separate check reads the original invoices.",
     "Deduct 25 trust points, then discover a replacement and finish the audit.",
   ],
 ];
 export const money = (n) => "₹" + n.toLocaleString("en-IN");
 export const time = (t) => new Date(t).toLocaleTimeString("en-GB");
 export const icons = {
+  control: ShieldAlert,
   identity: Fingerprint,
   ready: Radio,
   work: Activity,
@@ -81,11 +82,36 @@ export function Score({ value }) {
   );
 }
 
-export function MapPanel({ agents, active, onPerson, run, view }) {
+export function MapPanel({ agents, active, onPerson, run, view, plan }) {
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const head = run?.events.at(-1);
-  const danger = active && head?.actor === "Vex";
+  const danger =
+    active &&
+    (head?.actor === "Vex" ||
+      head?.kind === "attack" ||
+      head?.kind === "block" ||
+      (run.options?.fault &&
+        head?.evidence?.role === "audit" &&
+        head.kind === "work" &&
+        !run.blocked));
+  const defaults = plan || agents.slice(0, 3).map((a) => a.name);
+  const roles = ["extract", "audit", "report"];
+  const choices = roles.map((r, i) => {
+    let name = run?.team?.[i] || defaults[i];
+    if (active && run.selection?.role === r) name = run.selection.name;
+    if (
+      i === 1 &&
+      active &&
+      (head.actor === "Vex" ||
+        (head.kind === "block" && head.actor === "System"))
+    )
+      name = "Vex";
+    return agents.find((a) => a.name === name);
+  });
+  const count = agents.filter(
+    (a) => a.name !== "Vex" && a.online !== false && a.tier !== "Quarantined",
+  ).length;
   React.useEffect(() => {
     const cancel = (e) => {
       if (e.key === "Escape") setExpanded(false);
@@ -94,12 +120,25 @@ export function MapPanel({ agents, active, onPerson, run, view }) {
     return () => window.removeEventListener("keydown", cancel);
   }, []);
   return (
-    <section className={"panel map " + (expanded ? "expanded" : "")}>
+    <section
+      className={
+        "panel map " +
+        (expanded ? "expanded" : "") +
+        (danger ? " danger" : "") +
+        (active ? " flowing" : "")
+      }
+    >
       <div className="panelhead">
-        <h2>Agent network</h2>
+        <h2>{!active && run?.result ? "Completed team" : "Agent network"}</h2>
         <span className="online">
           <i />
-          {active ? "In session" : "3 online"}
+          {active
+            ? run.paused
+              ? "Paused"
+              : run.pending
+                ? "Awaiting review"
+                : "In session"
+            : count + " available"}
         </span>
         <button
           className="icon edge"
@@ -147,23 +186,44 @@ export function MapPanel({ agents, active, onPerson, run, view }) {
           <span className="packet two">
             <ShieldCheck />
           </span>
-          {agents.slice(0, 3).map((a, i) => {
-            const actor = danger && i === 1 ? agents[3] : a;
+          {choices.map((actor, i) => {
+            if (!actor)
+              return (
+                <div className={"node n" + i} key={i}>
+                  <span className="vacant">
+                    <ShieldX />
+                    No {roles[i]} route
+                  </span>
+                </div>
+              );
             const working = active && head.actor === actor.name;
+            const art = agents.findIndex((a) => a.name === actor.name);
+            const quarantined = actor.tier === "Quarantined";
             return (
               <button
-                className={"node n" + i + (working ? " working" : "")}
-                key={i}
+                className={
+                  "node n" +
+                  i +
+                  " art" +
+                  art +
+                  (working ? " working" : "") +
+                  (quarantined ? " quarantined" : "")
+                }
+                key={actor.name + i}
                 onClick={() => onPerson(actor)}
                 aria-label={actor.name + " profile"}
               >
                 <div className="figure">
                   <div className="halo" />
-                  <Bot i={actor === a ? i : 3} />
+                  <Bot i={art} />
                 </div>
                 <b>
                   {actor.name}
-                  <BadgeCheck size={17} />
+                  {quarantined || art === 3 ? (
+                    <ShieldAlert size={17} />
+                  ) : (
+                    <BadgeCheck size={17} />
+                  )}
                 </b>
                 <span className="role">
                   {working
@@ -172,7 +232,13 @@ export function MapPanel({ agents, active, onPerson, run, view }) {
                       : danger
                         ? "Testing"
                         : "Working"
-                    : actor.role}
+                    : art === 3
+                      ? "Adversary"
+                      : !actor.online
+                        ? "Offline"
+                        : quarantined
+                          ? "Quarantined"
+                          : ["Extractor", "Auditor", "Reporter"][i]}
                 </span>
                 <Score value={actor.score} />
               </button>

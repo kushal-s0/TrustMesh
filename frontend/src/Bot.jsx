@@ -5,6 +5,9 @@ const palettes = [
   ["#ecd7ff", "#b093ff", "#8556ed", "#4a259e", "#ddadff"],
   ["#ffedaa", "#ffbd52", "#ff8719", "#bd4412", "#ffd778"],
   ["#ffd3d9", "#ff829b", "#f43f67", "#9f1239", "#fb7185"],
+  ["#bafff5", "#5cdbd3", "#00a3b3", "#006082", "#56ffe7"],
+  ["#ffd4fb", "#fc98ce", "#e5489f", "#871658", "#ffa9eb"],
+  ["#e1ffba", "#b7ec71", "#64b138", "#276248", "#c5ff70"],
 ];
 
 // Each shell and visor uses its own light and edge reflections.
@@ -41,7 +44,11 @@ export default function Bot({ i = 0 }) {
           <feGaussianBlur stdDeviation="3" />
         </filter>
       </defs>
-      <g transform={i === 2 ? "translate(200) scale(-1 1)" : undefined}>
+      <g
+        transform={
+          i === 2 || i === 6 ? "translate(200) scale(-1 1)" : undefined
+        }
+      >
         <g transform={i === 1 ? "translate(-6 0)" : undefined}>
           {[0, 1].map((n) => (
             <g
@@ -105,7 +112,7 @@ export default function Bot({ i = 0 }) {
                 : "rotate(2 100 85)"
           }
         >
-          {i === 1 || i === 3 ? (
+          {i === 1 || i === 3 || i === 6 ? (
             [0, 1].map((n) => (
               <g
                 key={n}

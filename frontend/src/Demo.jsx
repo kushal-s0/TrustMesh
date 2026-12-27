@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Pause, Play, SkipBack, SkipForward, RotateCcw } from "lucide-react";
 import { Feed, MapPanel, money } from "./Network";
 import { Dialog, Profile, Replay } from "./Details";
+import { Comparison } from "./Studio";
 
 // Replay a real recorded session without connecting to a server or changing trust.
 export default function Demo({ recording }) {
@@ -14,8 +15,37 @@ export default function Demo({ recording }) {
   const end = idx === run.events.length - 1;
   const last = end && chapter === runs.length - 1;
   const e = run.events[idx];
-  const agents = initial.agents.map((a) => ({ ...a, score: e.scores[a.name] }));
-  const partial = { ...run, events: run.events.slice(0, idx + 1) };
+  const offline =
+    run.events
+      .find((x) => x.evidence?.candidates)
+      ?.evidence.candidates.filter((x) => x.reason === "Offline")
+      .map((x) => x.name) || [];
+  const agents = initial.agents.map((a) => ({
+    ...a,
+    online: !offline.includes(a.name),
+    score: e.scores[a.name],
+    tier:
+      e.scores[a.name] < 40
+        ? "Quarantined"
+        : e.scores[a.name] < 70
+          ? "Restricted"
+          : e.scores[a.name] < 90
+            ? "Trusted"
+            : "Highly trusted",
+  }));
+  const visible = run.events.slice(0, idx + 1);
+  const lastRoute = visible.filter((x) => x.kind === "route").at(-1);
+  const partial = {
+    ...run,
+    events: visible,
+    team: visible.filter((x) => x.kind === "pass").map((x) => x.actor),
+    selection: lastRoute
+      ? {
+          role: lastRoute.evidence.role,
+          name: lastRoute.title.split(" selected ")[1],
+        }
+      : null,
+  };
   const change = run.events.find((x) => x.kind === "block");
   const open = (what) => {
     play(false);
@@ -47,6 +77,9 @@ export default function Demo({ recording }) {
           </span>
           <div className="tools">
             <strong>Recorded demo</strong>
+            {offline.length > 0 && (
+              <span className="tag">{offline.join(", ")} offline</span>
+            )}
             <span className="online">Local Qwen 2.5 3B</span>
           </div>
         </div>
@@ -66,6 +99,7 @@ export default function Demo({ recording }) {
         <div className="workspace">
           <MapPanel
             agents={agents}
+            plan={run.team.length === 3 ? run.team : initial.plan}
             active={!end}
             run={partial}
             onPerson={(a) => open({ a })}
@@ -79,6 +113,11 @@ export default function Demo({ recording }) {
             recorded
           />
         </div>
+        {end && run.comparison && (
+          <div className="panel compareCard">
+            <Comparison item={run.comparison} />
+          </div>
+        )}
         <div className="controller">
           <div className="demoButtons">
             <button

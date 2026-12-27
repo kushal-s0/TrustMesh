@@ -14,6 +14,7 @@ import {
   Download,
 } from "lucide-react";
 import { attacks, icons, money, time, status, Score } from "./Network";
+import { Candidates, Comparison, Controls, Accounts } from "./Studio";
 import Bot from "./Bot";
 
 export function Dialog({ close, children, wide = false }) {
@@ -96,7 +97,7 @@ export function Inputs({ data, batch, setBatch, start }) {
   );
 }
 
-export function Challenge({ scenario, start, batch, vex }) {
+export function Challenge({ scenario, start, batch, vex, count, setCount }) {
   const [id, title, , Icon, desc, rule] = attacks.find(
     (a) => a[0] === scenario,
   );
@@ -115,6 +116,7 @@ export function Challenge({ scenario, start, batch, vex }) {
         </div>
         <Score value={vex.score} />
       </div>
+      {id === "reviews" && <Accounts count={count} set={setCount} />}
       <h4>Expected response</h4>
       <p>{rule} Scores stop at zero.</p>
       {id === "bad" && <p>Input batch · {batch}</p>}
@@ -126,7 +128,7 @@ export function Challenge({ scenario, start, batch, vex }) {
   );
 }
 
-export function Profile({ agent: a, index }) {
+export function Profile({ agent: a, index, configure, active }) {
   return (
     <>
       <div className={"profile n" + index}>
@@ -147,6 +149,7 @@ export function Profile({ agent: a, index }) {
           <span key={s}>{s}</span>
         ))}
       </div>
+      {configure && <Controls a={a} configure={configure} active={active} />}
       <h4>Allowed actions</h4>
       <div className="pills">
         {a.permissions.map((s) => (
@@ -177,8 +180,8 @@ export function Guide({ enabled, setEnabled, available }) {
       </p>
       <h4>1 · Discover</h4>
       <p>
-        Scout selects an auditor. The auditor selects a reporter. Agents rank
-        permitted partners by 60% skill and 40% trust.
+        Intake finds an extractor, who selects an auditor. The auditor finds a
+        reporter. Agents rank permitted partners by 60% skill and 40% trust.
       </p>
       <h4>2 · Verify</h4>
       <p>
@@ -257,7 +260,8 @@ export function Replay({ run, initial, batches }) {
         <span className={"state " + run.status}>{status[run.status]}</span>
       </h2>
       <small>
-        {batches[run.batch][0]} · {new Date(run.time).toLocaleString()} ·{" "}
+        {run.source?.label || batches[run.batch]?.[0]} ·{" "}
+        {new Date(run.time).toLocaleString()} ·{" "}
         {run.ai ? "Local AI enabled" : "Rules only"}
       </small>
       <div className="scrub">
@@ -321,6 +325,12 @@ export function Replay({ run, initial, batches }) {
             ),
         )}
       </div>
+      {e.evidence?.candidates && (
+        <Candidates
+          selection={{ ...e.evidence, name: e.title.split(" selected ")[1] }}
+        />
+      )}
+      {done && <Comparison item={run.comparison} />}
       {e.evidence && Object.keys(e.evidence).length > 0 && (
         <details key={idx}>
           <summary>Inspect evidence</summary>
@@ -345,6 +355,13 @@ export function Replay({ run, initial, batches }) {
       {done && r && (
         <>
           <h4>Verified expense report</h4>
+          {run.source && (
+            <small>
+              Expected {money(run.source.expected.approved)} · Actual{" "}
+              {money(r.approved)} · {run.source.conflicts.length} amount
+              conflicts
+            </small>
+          )}
           <div className="totals">
             {[
               ["Submitted", r.submitted],

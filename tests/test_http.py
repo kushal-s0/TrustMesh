@@ -8,6 +8,33 @@ from server import application
 
 
 class HTTPTests(AioHTTPTestCase):
+    async def test_sandbox_boundaries_and_isolation(self):
+        headers = {"X-Mesh": "local"}
+        for path, payload in [
+            ("preview", {"size": 50, "duplicates": 1, "altered": 2, "seed": 1}),
+            (
+                "run",
+                {
+                    "scenario": "reviews",
+                    "batch": "studio",
+                    "ai": False,
+                    "options": {"accounts": 1000},
+                },
+            ),
+            ("configure", {"name": "Vex", "action": "online"}),
+            ("control", {"id": "stale", "action": "approve"}),
+        ]:
+            response = await self.client.post(
+                "/api/" + path, json=payload, headers=headers
+            )
+            self.assertEqual(response.status, 400)
+        response = await self.client.post("/api/safety", json={}, headers=headers)
+        checks = await response.json()
+        self.assertEqual(len(checks), 9)
+        self.assertTrue(all(row["passed"] for row in checks))
+        self.assertEqual(self.engine.history, [])
+        self.assertEqual(self.engine.agents["Vex"].score, 70)
+
     async def get_application(self):
         self.engine = Engine(":memory:", pace=0)
         return application(self.engine, offline=True)

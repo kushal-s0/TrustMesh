@@ -3,7 +3,16 @@ import { createRoot } from "react-dom/client";
 import {
   Activity,
   ArrowRight,
-  BadgeCheck,
+  FlaskConical,
+  ShieldAlert,
+  ChartNoAxesCombined,
+  Moon,
+  Sun,
+  Maximize,
+  Minimize,
+  Pause,
+  Check,
+  Route,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -16,17 +25,28 @@ import {
   Users,
   X,
 } from "lucide-react";
-import Bot from "./Bot";
+import {
+  Analytics,
+  Candidates,
+  Comparison,
+  Lab,
+  Playground,
+  Roster,
+} from "./Studio";
 import { Attacks, MapPanel, Feed, Score, status, money } from "./Network";
 import { Dialog, Challenge, Guide, Inputs, Profile, Replay } from "./Details";
 import Demo from "./Demo";
 import "./style.css";
 import "./details.css";
+import "./studio.css";
 
 const nav = [
   ["Overview", LayoutDashboard],
   ["Agents", Users],
+  ["Attack Lab", ShieldAlert],
+  ["Analytics", ChartNoAxesCombined],
   ["Run history", History],
+  ["Playground", FlaskConical],
 ];
 function App() {
   const [data, update] = useState(null);
@@ -37,6 +57,47 @@ function App() {
   const [enabled, enable] = useState(true);
   const [error, warn] = useState("");
   const [pending, busy] = useState(false);
+  const [settings, setSettings] = useState({
+    size: 10,
+    duplicates: 3,
+    altered: 1,
+    seed: 401,
+    accounts: 5,
+    fault: false,
+    approval: false,
+  });
+  const [results, setResults] = useState();
+  const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
+  const [present, presenting] = useState(false);
+  const [review, reviewAll] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("theme", dark ? "dark" : "light");
+  }, [dark]);
+  useEffect(() => {
+    const exit = (e) => {
+      if (e.key === "Escape") presenting(false);
+    };
+    const change = () => {
+      if (!document.fullscreenElement) presenting(false);
+    };
+    document.addEventListener("fullscreenchange", change);
+    window.addEventListener("keydown", exit);
+    return () => {
+      document.removeEventListener("fullscreenchange", change);
+      window.removeEventListener("keydown", exit);
+    };
+  }, []);
+  function presentation() {
+    if (present) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      presenting(false);
+    } else {
+      goto(0);
+      presenting(true);
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
   const close = () => show(null);
   useEffect(() => {
     const source = new EventSource("/api/events");
@@ -64,7 +125,7 @@ function App() {
     window.scrollTo(0, 0);
   };
   const post = async (path, body) => {
-    busy(true);
+    if (path !== "preview") busy(true);
     warn("");
     try {
       const res = await fetch("/api/" + path, {
@@ -73,17 +134,27 @@ function App() {
         body: JSON.stringify(body),
       });
       if (!res.ok) throw Error(await res.text());
+      return await res.json();
     } catch (e) {
       warn(e.message);
     } finally {
-      busy(false);
+      if (path !== "preview") busy(false);
     }
   };
-  const start = (scenario) => {
+  const configure = (name, action, permission) =>
+    post("configure", { name, action, permission });
+  const control = (action) =>
+    post("control", { id: run.id, action, token: run.pending?.token });
+  const challenge = (scenario) => show({ type: "attack", scenario });
+  const start = (
+    scenario,
+    key = batch,
+    options = { accounts: settings.accounts, approval: review },
+  ) => {
     if (locked) return;
     close();
     goto(0);
-    post("run", { scenario, batch, ai: enabled });
+    post("run", { scenario, batch: key, ai: enabled, options });
   };
   const stop = () => {
     close();
@@ -104,7 +175,7 @@ function App() {
   const agent = agents.find((a) => a.name === modal?.name);
   const mode = enabled && available;
   return (
-    <>
+    <div className={"shell " + (present ? "present" : "")}>
       <header>
         <div className="wrap bar">
           <button className="brand" onClick={() => goto(0)}>
@@ -125,10 +196,20 @@ function App() {
           </nav>
           <div className="tools">
             {active ? (
-              <button className="stop" onClick={stop}>
-                <Square />
-                Stop run
-              </button>
+              <>
+                <button
+                  className="icon"
+                  title={run.paused ? "Resume" : "Pause"}
+                  aria-label={run.paused ? "Resume" : "Pause"}
+                  onClick={() => control(run.paused ? "resume" : "pause")}
+                >
+                  {run.paused ? <Play /> : <Pause />}
+                </button>
+                <button className="stop" onClick={stop}>
+                  <Square />
+                  Stop run
+                </button>
+              </>
             ) : (
               <button className="model" onClick={() => show({ type: "guide" })}>
                 <i className={online ? "" : "offline"} />
@@ -136,6 +217,22 @@ function App() {
                 <ChevronDown />
               </button>
             )}
+            <button
+              className="icon theme"
+              aria-label="Toggle theme"
+              title="Toggle theme"
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? <Sun /> : <Moon />}
+            </button>
+            <button
+              className="icon"
+              aria-label="Presentation mode"
+              title="Presentation mode"
+              onClick={presentation}
+            >
+              {present ? <Minimize /> : <Maximize />}
+            </button>
             <button
               className="icon"
               aria-label="Guide and settings"
@@ -157,34 +254,83 @@ function App() {
           </div>
         )}
         <div className="intro">
-          <h1>{["Network overview", "Agent registry", "Run history"][page]}</h1>
+          <h1>
+            {
+              [
+                "Network overview",
+                "Agent marketplace",
+                "Attack Lab",
+                "Trust analytics",
+                "Run history",
+                "Playground",
+              ][page]
+            }
+          </h1>
           {!active ? (
-            <div className="actions">
-              <button
-                className="secondary"
-                disabled={locked}
-                onClick={() => show({ type: "inputs" })}
-              >
-                <FileText />
-                {batch === "studio" ? "Invoice audit" : batches[batch][0]}
-                <ChevronDown />
+            page === 0 || page === 4 ? (
+              <div className="actions">
+                <button
+                  className="secondary"
+                  disabled={locked}
+                  onClick={() => show({ type: "inputs" })}
+                >
+                  <FileText />
+                  {batch === "studio" ? "Invoice audit" : batches[batch][0]}
+                  <ChevronDown />
+                </button>
+                <button
+                  className="primary"
+                  disabled={locked}
+                  onClick={() => start("audit")}
+                >
+                  <Play />
+                  Run task
+                </button>
+              </div>
+            ) : (
+              <button className="secondary backHome" onClick={() => goto(0)}>
+                Overview <ArrowRight />
               </button>
-              <button
-                className="primary"
-                disabled={locked}
-                onClick={() => start("audit")}
-              >
-                <Play />
-                Run task
-              </button>
-            </div>
+            )
           ) : (
             <div className="actions running">
               <Activity />
-              {run.title} in progress…
+              <button onClick={() => goto(0)}>
+                {run.title} ·{" "}
+                {run.paused
+                  ? "Paused"
+                  : run.pending
+                    ? "Review needed"
+                    : "Running"}
+              </button>
             </div>
           )}
         </div>
+        {active && run.pending && (
+          <div className="panel decision">
+            <div className="row">
+              <div>
+                <h2>
+                  Approve {run.pending.name} for {run.pending.role}?
+                </h2>
+                <small>
+                  {run.pending.tier} · {run.source.label} · expected hold{" "}
+                  {money(run.source.expected.held)}
+                </small>
+              </div>
+              <div className="actions">
+                <button className="secondary" onClick={() => control("reject")}>
+                  Reject
+                </button>
+                <button className="primary" onClick={() => control("approve")}>
+                  <Check />
+                  Approve
+                </button>
+              </div>
+            </div>
+            <Candidates selection={run.pending} />
+          </div>
+        )}
         {page === 0 && (
           <>
             {run && !active && (
@@ -194,20 +340,21 @@ function App() {
               >
                 <ShieldCheck />
                 <strong>
-                  {run.blocked
+                  {run.status === "blocked"
                     ? "Attack blocked"
                     : run.status === "complete"
                       ? "Audit complete"
                       : status[run.status]}
                 </strong>
                 <span>
-                  {run.blocked
-                    ? "Vex trust " +
-                      run.before.Vex +
-                      " → " +
-                      run.scores.Vex +
-                      " · "
-                    : ""}
+                  {run.blocked &&
+                    Object.keys(run.scores)
+                      .filter((n) => run.scores[n] < run.before[n])
+                      .map((n) => (
+                        <React.Fragment key={n}>
+                          {n} trust {run.before[n]} → {run.scores[n]} ·{" "}
+                        </React.Fragment>
+                      ))}
                   {run.result
                     ? money(run.result.approved) +
                       " approved · " +
@@ -223,6 +370,7 @@ function App() {
             <div className="workspace">
               <MapPanel
                 agents={agents}
+                plan={data.plan}
                 active={active}
                 run={run}
                 onPerson={onPerson}
@@ -236,47 +384,57 @@ function App() {
                 history={() => goto(2)}
               />
             </div>
-            <Attacks
-              active={locked}
-              choose={(scenario) => show({ type: "attack", scenario })}
-            />
+            {run?.comparison && (
+              <div className="panel compareCard">
+                <Comparison item={run.comparison} />
+              </div>
+            )}
+            {run?.selection && !run?.pending && (
+              <details
+                className="panel routeCard"
+                key={run.id + run.selection.role}
+                open={active}
+              >
+                <summary>
+                  <Route /> {run.selection.name} · {run.selection.role} ranking{" "}
+                  <ChevronDown />
+                </summary>
+                <Candidates selection={run.selection} />
+              </details>
+            )}
+            <Attacks active={locked} choose={challenge} />
           </>
         )}
         {page === 1 && (
-          <>
-            <p>
-              Inspect who owns each identity and what it can do. Only the three
-              verified workers enter normal discovery.
-            </p>
-            <div className="registry">
-              {agents.map((a, i) => (
-                <button
-                  key={a.name}
-                  className={"panel person n" + i}
-                  onClick={() => onPerson(a)}
-                >
-                  <Bot i={i} />
-                  <div>
-                    <h2>
-                      {a.name} <BadgeCheck size={18} />
-                    </h2>
-                    <small>
-                      {a.role} · {a.owner}
-                    </small>
-                    <div className="pills">
-                      {a.skills.map((k) => (
-                        <span key={k}>{k}</span>
-                      ))}
-                    </div>
-                  </div>
-                  <Score value={a.score} />
-                  <ChevronRight />
-                </button>
-              ))}
-            </div>
-          </>
+          <Roster agents={agents} onPerson={onPerson} configure={configure} />
         )}
         {page === 2 && (
+          <Lab
+            choose={challenge}
+            locked={locked}
+            post={post}
+            latest={history.find((r) => r.comparison)}
+            results={results}
+            setResults={setResults}
+          />
+        )}
+        {page === 3 && (
+          <Analytics agents={agents} history={history} onPerson={onPerson} />
+        )}
+        {page === 5 && (
+          <Playground
+            {...{
+              settings,
+              setSettings,
+              post,
+              start,
+              locked,
+              agents,
+              configure,
+            }}
+          />
+        )}
+        {page === 4 && (
           <section className="panel history">
             {!history.length ? (
               <div className="empty">
@@ -293,7 +451,7 @@ function App() {
                   <div>
                     <b>{r.title}</b>
                     <small>
-                      {batches[r.batch][0]} ·{" "}
+                      {r.label || batches[r.batch]?.[0]} ·{" "}
                       {new Date(r.time).toLocaleString()}
                     </small>
                   </div>
@@ -315,8 +473,14 @@ function App() {
               Stop run
             </button>
           )}
+          {error && <p className="red">{error}</p>}
           {modal.type === "profile" && (
-            <Profile agent={agent} index={agents.indexOf(agent)} />
+            <Profile
+              agent={agent}
+              index={agents.indexOf(agent)}
+              configure={configure}
+              active={active}
+            />
           )}
           {modal.type === "inputs" && (
             <Inputs
@@ -330,16 +494,32 @@ function App() {
             <Challenge
               scenario={modal.scenario}
               vex={agents[3]}
+              count={settings.accounts}
+              setCount={(accounts) => setSettings({ ...settings, accounts })}
               start={start}
               batch={batches[batch][0]}
             />
           )}
           {modal.type === "guide" && (
-            <Guide
-              enabled={enabled}
-              setEnabled={enable}
-              available={available}
-            />
+            <>
+              <Guide
+                enabled={enabled}
+                setEnabled={enable}
+                available={available}
+              />
+              <label className="switchline">
+                <input
+                  type="checkbox"
+                  checked={review}
+                  onChange={(e) => reviewAll(e.target.checked)}
+                />
+                Review every standard assignment
+              </label>
+              <small>
+                Restricted workers always require approval. Playground has a
+                separate review switch.
+              </small>
+            </>
           )}
           {modal.type === "replay" && (
             <Replay
@@ -350,7 +530,7 @@ function App() {
           )}
         </Dialog>
       )}
-    </>
+    </div>
   );
 }
 createRoot(document.getElementById("root")).render(

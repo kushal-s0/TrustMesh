@@ -10,6 +10,8 @@ from aiohttp import web
 
 from engine import Engine
 from mesh import encode
+from policy import preview
+from safety import suite
 
 WEB = Path(__file__).parent / "web"
 
@@ -84,12 +86,38 @@ def application(engine, offline=False):
     async def start(request):
         try:
             data = await request.json()
-            run_id = engine.start(data["scenario"], data["batch"], bool(data["ai"]))
+            run_id = engine.start(
+                data["scenario"], data["batch"], bool(data["ai"]), data.get("options")
+            )
         except (TypeError, KeyError, ValueError):
             raise web.HTTPBadRequest(text="Unknown task or input")
         except RuntimeError as exc:
             raise web.HTTPConflict(text=str(exc))
         return web.json_response({"id": run_id})
+
+    @routes.post("/api/control")
+    @routes.post("/api/configure")
+    @routes.post("/api/preview")
+    @routes.post("/api/safety")
+    async def operate(request):
+        try:
+            data = await request.json()
+            if request.path == "/api/safety":
+                return web.json_response(await suite())
+            if request.path == "/api/preview":
+                return web.json_response(preview("custom", data))
+            if request.path == "/api/configure":
+                return web.json_response(
+                    {
+                        "detail": engine.configure(
+                            data["name"], data["action"], data.get("permission")
+                        )
+                    }
+                )
+            engine.control(data["id"], data["action"], data.get("token"))
+            return web.json_response({"ok": True})
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise web.HTTPBadRequest(text=str(exc)) from exc
 
     @routes.post("/api/stop")
     async def stop(request):

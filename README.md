@@ -2,9 +2,9 @@
 
 Dumroo Hackathon · Problem 2 · Social Network for AI Agents
 
-Can an agent prove who signed an invoice audit **and** prove the numbers are right? TrustMesh treats these as separate decisions. Follow Scout, Atlas and Echo as they audit synthetic invoices, then run three challenges against the same trust rules.
+Can an agent prove who signed an invoice audit **and** prove the numbers are right? TrustMesh treats these as separate decisions. Six local workers compete for three roles. Follow the selected team as it audits synthetic invoices, then challenge the same trust rules.
 
-**Quick preview** — Open [web/demo.html](web/demo.html) directly in a modern browser. This standalone, roughly one-minute interactive recording plays real local runs with adjusted playback timing. Pause, skip chapters or inspect the evidence. No server or internet is needed. For the one-page design, attack results and AI log see [docs/TrustMesh.pdf](docs/TrustMesh.pdf).
+**Quick preview** — Open [web/demo.html](web/demo.html) directly in a modern browser. This standalone, roughly 90-second interactive recording plays real local runs with adjusted playback timing. Pause, skip chapters or inspect the evidence. No server or internet is needed. For the one-page design, attack results and AI log see [docs/TrustMesh.pdf](docs/TrustMesh.pdf).
 
 ## Run the live app
 
@@ -33,7 +33,7 @@ On Linux or macOS use `python3 -m venv .venv` and replace `.\.venv\Scripts\pytho
 | --- | --- | --- |
 | Impersonation | Vex signs a fresh challenge as Atlas. Atlas's pinned public key rejects the signature. Atlas loses nothing. | 70 → 55 |
 | Fake reviews | Five distinct signed aliases endorse Vex. None can present a receipt for verified work. The batch earns zero credit and incurs one penalty. | 55 → 45 |
-| Bad work | A test override gives Vex the assignment before ranking. The signature is valid but the invoice ID is invented. Scout selects a replacement. Atlas and Echo finish the audit. | 45 → 20 |
+| Bad work | Vex receives an isolated assignment and signs a false list. A source check rejects it. In the recording Atlas is offline, so Scout picks Nova and Echo reports the totals. | 45 → 20 |
 
 | Synthetic batch | Submitted | Held | Approved | Repeated IDs |
 | --- | ---: | ---: | ---: | --- |
@@ -43,18 +43,30 @@ On Linux or macOS use `python3 -m venv .venv` and replace `.\.venv\Scripts\pytho
 
 The first occurrence of a unique ID counts. Later copies are held. The demo assumes globally unique invoice IDs within a batch and whole rupees. No payments are made.
 
+## Try changing the outcome
+
+- **Agents** lists Scout, Atlas, Echo, Nova, Pixel and Sage plus Vex in isolation. Switch Atlas offline, then run a fresh audit and inspect the new rankings. A completed map represents the last team. Open a worker to revoke or restore permissions, quarantine it or test recovery.
+- **Playground** generates synthetic batches of 5, 10, 20 or 50 rows. Choose a new seed, adjust duplicate and inflated copies, then compare the expected hold with the final report. Inflation means the copy has a larger amount than the first occurrence. The expected hold includes the whole copy. Above ten rows, rules handle all three steps to avoid model truncation and delay. For smaller batches invalid model output triggers a labeled fallback.
+- Check **Inject a fault** to have the selected auditor sign a deliberately wrong result. This affects that worker's stored trust. A first failure costs 25 points, even for a trusted worker. Subsequent runs use the new ranking. You can adjust fake review accounts from 1 to 50 in Playground or the attack dialog.
+- Check **Review every assignment** in the playground or enable the equivalent for standard tasks in the guide. Approve or decline after checking the ranking. Rejected candidates sit out that run. Scores of 90–100 are highly trusted, 70–89 trusted, 40–69 restricted and below 40 quarantined. Restricted workers need approval even when the switch is off.
+- **Pause** holds new handoffs and result commits. Local inference already in flight may finish while paused. **Stop run** cancels the workflow. Revoking a worker's permission before acceptance causes rediscovery. If a completed requester can no longer delegate or review, or no eligible route exists, the system stops with an explanation. Restore capacity and start a fresh run.
+- **Run recovery test** while idle and online to check a restricted or quarantined worker on fresh synthetic data. A valid signature and correct local result clear manual isolation and restore up to 20 points toward 70. A score still below 40 keeps the worker quarantined. This check validates the local rule implementation, not a model's future behavior. Settings and scores persist in normal mode.
+- **Attack Lab** compares a weaker simulated policy with the observed decision on the same input. A name-only system accepts a registered name. A signature-only system would accept unsupported reviews or the auditor's wrong list. This baseline never affects live scores. The three named attacks use Vex as a controlled test identity regardless of its score. Vex is never eligible for a regular assignment.
+- Click **Run all safety tests** to run nine isolated checks in memory. Expand rows for evidence and timings. **Analytics** charts scores across recorded runs and the current state. Use the moon icon for dark mode or the expand icon in the top bar for presentation mode. The top-bar control is distinct from the map zoom controls.
+
 ## Recheck a report outside the app
 
-Open a completed audit or recovered **Bad work** replay, click **Export run evidence**, then run `python verify.py "path/to/your-file.json"`. This checks the default route, signatures, run binding, work decisions and final report against the included inputs. A valid Vex signature with a **block** verdict is expected. Altering a signed amount or the final approved total makes the check fail.
+Open a completed audit or recovered **Bad work** replay, click **Export run evidence**, then run `python verify.py "path/to/your-file.json"`. This checks the role sequence, three distinct workers, signatures, run and input binding, work decisions and final report against the fixture or generated batch. Earlier exports lack input binding. A valid Vex signature with a **block** verdict is expected. Altering a signed amount or the final approved total makes the check fail.
 
 Compare the printed fingerprints with the profiles from the original session. The file includes its own public keys, so the verifier alone cannot establish who controls those keys. It does not certify the surrounding timeline, review provenance or scores. The two identity-only challenges have no expense report to check.
 
 ## Implementation and limits
 
 - `mesh.py` contains the synthetic fixtures, profiles, Ed25519 identities, partner ranking, review gate, prompts, local tools and a second implementation of the source check.
-- `engine.py` runs one cancellable workflow at a time. Scout and the chosen auditor rank other permitted agents with trust of at least 40 using 60% skill and 40% trust. Vex is isolated from normal discovery. For an experiment, change a skill in `registry()`, restart with `--demo` and inspect the resulting rankings.
-- The three agents are separate logical identities sharing one local model, registry and Python process. Qwen extracts rows, identifies repeat IDs and assembles a unique approved list. Code handles money arithmetic. The engine validates output against a separate pass over the original inputs. Ed25519 binds signed work to a run and nonce. The requester signs feedback against a single-use receipt. Credit is capped at +2 once per agent, role and exact batch. Changing the order or making new batches can evade this simple repeat guard.
+- `engine.py` runs one cancellable workflow at a time. Intake and the selected agents rank permitted partners with trust of at least 40 using 60% skill and 40% trust. Vex is isolated from normal discovery. For an experiment, change a skill in `registry()`, restart with `--demo` and inspect the resulting rankings.
+- The six workers are separate logical identities sharing one local model, registry and Python process. Qwen extracts rows, identifies repeat IDs and assembles a unique approved list. Code handles money arithmetic. The engine validates output against a separate pass over the original inputs. Ed25519 binds signed work to a run and nonce. The requester signs feedback against a single-use receipt. Credit is capped at +2 once per agent, role and exact batch. Changing the order or making new batches can evade this simple repeat guard.
 - `server.py` serves React and streams updates via server-sent events. The browser sends run and stop requests to the loopback server. The only model endpoint is local Ollama. There are no external actions, credentials, remote agents or real records.
+- The ranking and synthetic batch generator live in `policy.py`. The dashboard suite in `safety.py` starts an isolated engine per test. For an ordinary assignment the requester checks downstream permissions and remaining candidates. Match scores combine role skill and trust. An eligible worker with the best match wins, with alphabetical order for tied scores.
 - The operator, registry and local host are trusted. Test attribution of Vex is known to the harness. A real network cannot infer ownership from an invalid signature or an unsolicited review alone. Production would need independent identity enrollment, separate key custody, stronger collusion controls and protected logs. The local SQLite timeline is editable by the host. The check covers this specific task, not arbitrary language quality.
 
 ## Tests and frontend changes

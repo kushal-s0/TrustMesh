@@ -90,7 +90,7 @@ class NetworkTests(unittest.IsolatedAsyncioTestCase):
 
     def test_discovery_honors_permissions_and_trust(self):
         agents = registry()
-        scout, atlas, echo, _ = agents.values()
+        scout, atlas, echo = (agents[name] for name in ("Scout", "Atlas", "Echo"))
         self.assertEqual(scout.discover([atlas, echo], "audit")[0][1], "Atlas")
         atlas.score = 39
         self.assertEqual(scout.discover([atlas, echo], "audit")[0][1], "Echo")

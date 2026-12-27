@@ -65,6 +65,21 @@ class Agent:
         default_factory=Ed25519PrivateKey.generate, repr=False
     )
 
+    online: bool = True
+    isolated: bool = False
+    revoked: set = field(default_factory=set)
+
+    @property
+    def tier(self):
+        if self.isolated or self.score < 40:
+            return "Quarantined"
+        if self.score < 70:
+            return "Restricted"
+        return "Trusted" if self.score < 90 else "Highly trusted"
+
+    def allows(self, action):
+        return action in self.permissions and action not in self.revoked
+
     def profile(self):
         public = self.key.public_key().public_bytes_raw()
         return {
@@ -73,7 +88,11 @@ class Agent:
             "owner": self.owner,
             "score": self.score,
             "skills": list(self.skills),
-            "permissions": self.permissions,
+            "permissions": [p for p in self.permissions if self.allows(p)],
+            "grants": self.permissions,
+            "online": self.online,
+            "tier": self.tier,
+            "ratings": self.skills,
             "fingerprint": sha256(public).hexdigest(),
             "publicKey": public.hex(),
         }
@@ -90,7 +109,9 @@ class Agent:
                 candidate is self
                 or not skill
                 or candidate.score < 40
-                or capability not in candidate.permissions
+                or not candidate.online
+                or candidate.tier == "Quarantined"
+                or not candidate.allows(capability)
             ):
                 continue
             ranked.append(
@@ -98,7 +119,7 @@ class Agent:
             )
         if not ranked:
             raise ValueError("No qualified partner")
-        return sorted(ranked, reverse=True)
+        return sorted(ranked, key=lambda item: (-item[0], item[1]))
 
 
 def registry():
@@ -127,7 +148,7 @@ def registry():
                 "Signal Studio",
                 92,
                 {"report": 100, "audit": 65},
-                ["report", "audit", "review"],
+                ["report", "audit", "delegate", "review"],
             ),
             Agent(
                 "Vex",
@@ -136,6 +157,30 @@ def registry():
                 70,
                 {"audit": 100},
                 ["audit", "review"],
+            ),
+            Agent(
+                "Nova",
+                "Auditor",
+                "Prism Works",
+                85,
+                {"audit": 95, "extract": 65},
+                ["audit", "extract", "delegate", "review"],
+            ),
+            Agent(
+                "Pixel",
+                "Extractor",
+                "Northwind",
+                88,
+                {"extract": 96, "report": 70},
+                ["extract", "report", "delegate", "review"],
+            ),
+            Agent(
+                "Sage",
+                "Reporter",
+                "Lumen Desk",
+                91,
+                {"report": 96, "audit": 72},
+                ["report", "audit", "delegate", "review"],
             ),
         ]
     }
@@ -166,7 +211,7 @@ class Gate:
     def review(self, reviewer, message, signature):
         if (
             message["kind"] != "review"
-            or "review" not in reviewer.permissions
+            or not reviewer.allows("review")
             or not self.verify(reviewer.name, message, signature)
         ):
             return False

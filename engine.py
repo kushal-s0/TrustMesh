@@ -24,6 +24,16 @@ from mesh import (
     registry,
     report,
 )
+from policy import (
+    ROLES,
+    batch_for,
+    candidates,
+    comparison,
+    eligible,
+    integer,
+    planned,
+    preview,
+)
 
 OLLAMA = "http://127.0.0.1:11434/api/"
 
@@ -59,6 +69,16 @@ class Engine:
                 self.agents[name].score = score
             self.rewarded.update(run["credits"])
             self.history.insert(0, run)
+        self.db.execute(
+            "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, data TEXT)"
+        )
+        for name, record in self.db.execute("SELECT name,data FROM settings"):
+            agent = self.agents[name]
+            values = json.loads(record)
+            agent.revoked = set(values["revoked"])
+            agent.score = values["score"]
+            agent.online = values["online"]
+            agent.isolated = values["isolated"]
         self.pace = pace
         self.current = None
         self.worker = None
@@ -67,10 +87,12 @@ class Engine:
         self.session = None
         self.boot = []
         gate = Gate(self.agents, "boot")
-        for agent in list(self.agents.values())[:3]:
+        for agent in reversed(list(self.agents.values())):
             challenge = {"run": "boot", "kind": "identity", "nonce": uuid.uuid4().hex}
             if not gate.verify(agent.name, challenge, agent.sign(challenge)):
                 raise RuntimeError("Identity verification failed")
+            if agent.name == "Vex":
+                continue
             self.boot.insert(
                 0,
                 {
@@ -88,7 +110,7 @@ class Engine:
                 "actor": "System",
                 "kind": "ready",
                 "title": "Network ready",
-                "detail": "3 agents ready for tasks",
+                "detail": "6 worker identities verified",
             },
         )
 
@@ -109,12 +131,32 @@ class Engine:
             "available": self.available,
             "model": MODEL,
             "batches": BATCHES,
-            "boot": self.boot,
+            "boot": self.boot[:12],
+            "plan": planned(self.agents),
             "run": self.current,
             "history": [
                 {
-                    k: r[k]
-                    for k in ("id", "title", "scenario", "time", "status", "batch")
+                    **{
+                        k: r[k]
+                        for k in (
+                            "id",
+                            "title",
+                            "scenario",
+                            "time",
+                            "status",
+                            "batch",
+                            "scores",
+                            "before",
+                        )
+                    },
+                    "label": r.get("source", {}).get("label", r["batch"]),
+                    "team": r.get(
+                        "team", [e["actor"] for e in r["events"] if e["kind"] == "pass"]
+                    ),
+                    "blockedBy": [
+                        e["actor"] for e in r["events"] if e["kind"] == "block"
+                    ],
+                    "comparison": r.get("comparison"),
                 }
                 for r in self.history
             ],
@@ -133,18 +175,33 @@ class Engine:
             self.available = available
             self.notify()
 
-    def start(self, scenario, batch, use_ai):
+    def start(self, scenario, batch, use_ai, options=None):
         if self.worker and not self.worker.done():
             raise RuntimeError("Another run is active")
-        if scenario not in SCENARIOS or batch not in BATCHES:
-            raise ValueError("Unknown scenario or batch")
+        if scenario not in SCENARIOS:
+            raise ValueError("Unknown scenario")
+        options = options or {}
+        if not isinstance(options, dict):
+            raise TypeError("Invalid options")
+        integer(options.get("accounts", 5), 1, 50)
+        for key in ("fault", "approval"):
+            if key in options and type(options[key]) is not bool:
+                raise ValueError("Invalid option")
+        source = preview(batch, options)
         scores = {a.name: a.score for a in self.agents.values()}
-        uses_model = scenario in {"audit", "bad"} and use_ai and self.available
+        uses_model = (
+            scenario in {"audit", "bad"}
+            and use_ai
+            and self.available
+            and len(source["lines"]) <= 10
+        )
         run = {
             "id": uuid.uuid4().hex,
             "time": now(),
             "scenario": scenario,
-            "title": SCENARIOS[scenario],
+            "title": "Auditor fault"
+            if scenario == "audit" and options.get("fault")
+            else SCENARIOS[scenario],
             "batch": batch,
             "ai": uses_model,
             "status": "running",
@@ -154,12 +211,23 @@ class Engine:
             "credits": [],
             "result": None,
             "blocked": False,
+            "source": source,
+            "options": options,
+            "team": [],
+            "pending": None,
+            "paused": False,
+            "comparison": None,
+            "keys": {n: a.profile()["publicKey"] for n, a in self.agents.items()},
         }
         self.current = run
         self.history.insert(0, run)
         self.gate = Gate(self.agents, run["id"])
-        self.excluded = {"Vex"}
-        detail = BATCHES[batch][0] + (
+        self.excluded = set()
+        self.resume = asyncio.Event()
+        self.resume.set()
+        self.verdict = None
+        self.fault = bool(options.get("fault") and scenario == "audit")
+        detail = source["label"] + (
             " · Local Qwen enabled" if uses_model else " · Rules only"
         )
         if scenario in {"impersonation", "reviews"}:
@@ -167,6 +235,129 @@ class Engine:
         self.emit("System", "start", run["title"] + " started", detail)
         self.worker = asyncio.create_task(self.execute())
         return run["id"]
+
+    def control(self, run_id, action, token=None):
+        r = self.current
+        if not r or r["id"] != run_id or r["status"] != "running":
+            raise ValueError("Run is no longer active")
+        if action in ("pause", "resume"):
+            r["paused"] = action == "pause"
+            if r["paused"]:
+                self.resume.clear()
+            else:
+                self.resume.set()
+            self.emit(
+                "Operator",
+                "control",
+                "Run " + ("paused" if r["paused"] else "resumed"),
+                "Pending results held" if r["paused"] else "Workflow continuing",
+            )
+        elif (
+            action in ("approve", "reject")
+            and r["pending"]
+            and token == r["pending"]["token"]
+            and not self.verdict.done()
+        ):
+            name = r["pending"]["name"]
+            r["pending"] = None
+            self.verdict.set_result(action == "approve")
+            self.emit(
+                "Operator",
+                "control",
+                name + (" approved" if action == "approve" else " declined"),
+                "Assignment reviewed",
+            )
+        else:
+            raise ValueError("No matching request")
+
+    def configure(self, name, action, permission=None):
+        if name not in self.agents or name == "Vex":
+            raise ValueError("Select a worker")
+        a = self.agents[name]
+        active = self.current and self.current["status"] == "running"
+        if action in ("offline", "online"):
+            a.online = action == "online"
+        elif action in ("revoke", "restore") and permission in a.permissions:
+            (a.revoked.add if action == "revoke" else a.revoked.discard)(permission)
+        elif action == "quarantine":
+            a.isolated = True
+        elif action == "recover":
+            if active or not a.online or a.tier not in ("Quarantined", "Restricted"):
+                raise ValueError(
+                    "Recovery requires an idle network and an online restricted or quarantined worker"
+                )
+            # A separate challenge has no access to the live workload or credit ledger.
+            challenge = uuid.uuid4().hex
+            role = next(iter(a.skills))
+            if not a.allows(role):
+                raise ValueError(f"Restore {role} permission to run the recovery test")
+            _, lines = batch_for(
+                "custom",
+                {
+                    "size": 5,
+                    "duplicates": 2,
+                    "altered": 1,
+                    "seed": 1 + int(challenge[:6], 16) % 999999,
+                },
+            )
+            rows = extract(lines)
+            check = {
+                "extract": rows,
+                "audit": audit(rows),
+                "report": report(rows, audit(rows)),
+            }[role]
+            packet = {
+                "run": challenge,
+                "kind": "calibration",
+                "nonce": uuid.uuid4().hex,
+                "output": check,
+            }
+            if (
+                not Gate(self.agents, challenge).verify(name, packet, a.sign(packet))
+                or check != ground_truth(lines)[role]
+            ):
+                raise ValueError("Recovery challenge failed")
+            a.isolated = False
+            if a.score < 70:
+                a.score = min(70, a.score + 20)
+        else:
+            raise ValueError("Invalid worker action")
+        with self.db:
+            self.db.execute(
+                "INSERT OR REPLACE INTO settings VALUES (?,?)",
+                (
+                    name,
+                    json.dumps(
+                        {
+                            "online": a.online,
+                            "isolated": a.isolated,
+                            "revoked": list(a.revoked),
+                            "score": a.score,
+                        }
+                    ),
+                ),
+            )
+        detail = f"{name} · {action} {permission or ''} · {a.tier} · {a.score}"
+        if action == "recover":
+            detail = "Signed " + role + " test passed · " + detail
+        if active:
+            self.emit("Operator", "control", "Policy updated", detail)
+            pending = self.current["pending"]
+            if pending and pending["name"] == name and eligible(a, pending["role"]):
+                self.control(self.current["id"], "reject", pending["token"])
+        else:
+            self.boot.insert(
+                0,
+                {
+                    "time": now(),
+                    "actor": "Operator",
+                    "kind": "control",
+                    "title": "Policy updated",
+                    "detail": detail,
+                },
+            )
+            self.notify()
+        return detail
 
     def emit(self, actor, kind, title, detail, **evidence):
         run = self.current
@@ -189,12 +380,27 @@ class Engine:
         old = agent.score
         agent.score = max(0, min(100, old + delta))
         self.current["scores"][name] = agent.score
+        with self.db:
+            self.db.execute(
+                "UPDATE settings SET data=? WHERE name=?",
+                (
+                    json.dumps(
+                        {
+                            "online": agent.online,
+                            "isolated": agent.isolated,
+                            "revoked": list(agent.revoked),
+                            "score": agent.score,
+                        }
+                    ),
+                    name,
+                ),
+            )
         return f"{name} trust {old} → {agent.score}"
 
     def stop(self):
         if self.current and self.current["status"] == "running":
             self.worker.cancel()
-            self.current["status"] = "stopped"
+            self.current.update(status="stopped", pending=None, paused=False)
             self.emit(
                 "Operator",
                 "stop",
@@ -204,6 +410,7 @@ class Engine:
 
     async def wait(self):
         await asyncio.sleep(self.pace)
+        await self.resume.wait()
 
     def packet(self, kind, **body):
         return dict(kind=kind, run=self.current["id"], nonce=uuid.uuid4().hex, **body)
@@ -222,6 +429,12 @@ class Engine:
         if self.gate.verify("Atlas", packet, signature):
             raise ValueError("Impostor accepted")
         self.current["blocked"] = True
+        self.current["comparison"] = comparison(
+            "Unauthorized identities",
+            int(packet["claimed"] in self.agents),
+            0,
+            "Name-only lookup accepts a registered name. The pinned key check rejects the signature.",
+        )
         self.emit(
             "System",
             "block",
@@ -233,15 +446,16 @@ class Engine:
         )
 
     async def reviews(self):
+        count = self.current["options"].get("accounts", 5)
         self.emit(
             "Vex",
             "attack",
-            "Vex enlists five accounts",
+            f"Vex enlists {count} accounts",
             "Each test account signs a positive review for Vex.",
         )
         await self.wait()
         denied = []
-        for i in range(5):
+        for i in range(count):
             account = Agent(
                 f"Alias {i + 1}", "Reviewer", "Sandbox Lab", 50, {}, ["review"]
             )
@@ -251,10 +465,16 @@ class Engine:
                 raise ValueError("Unverified review accepted")
             denied.append(account.name)
         self.current["blocked"] = True
+        self.current["comparison"] = comparison(
+            "Unverified reviews credited",
+            len(denied),
+            count - len(denied),
+            "Signature-only ratings would credit each signed alias. Receipt checks exclude all unmatched reviews.",
+        )
         self.emit(
             "System",
             "block",
-            "5 fake reviews rejected",
+            f"{len(denied)} fake reviews rejected",
             "Valid signatures, zero matched work receipts. " + self.adjust("Vex", -10),
             rejected=denied,
             receipts=0,
@@ -290,25 +510,70 @@ class Engine:
         except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
             return fallback, "Model unavailable or invalid · rules used"
 
-    def partner(self, requester, role):
-        if "delegate" not in requester.permissions:
-            raise ValueError("Delegation denied")
-        pool = [a for a in self.agents.values() if a.name not in self.excluded]
-        ranking = requester.discover(pool, role)
-        score, name = ranking[0]
+    async def partner(self, requester, index):
+        role = ROLES[index]
+        if (
+            not requester.allows("delegate")
+            or not requester.allows("review")
+            or not requester.online
+            or requester.tier == "Quarantined"
+        ):
+            raise ValueError("Requester can no longer delegate or review")
+        run = self.current
+        ranking = candidates(self.agents, index, run["team"], self.excluded)
+        pool = [self.agents[r["name"]] for r in ranking if not r["reason"]]
+        if not pool:
+            self.emit(
+                "System",
+                "control",
+                "No eligible " + role + " route",
+                "Review availability and permissions",
+                candidates=ranking,
+                role=role,
+            )
+            raise ValueError("No safe team available for " + role)
+        score, name = requester.discover(pool, role)[0]
+        agent = self.agents[name]
+        run["selection"] = {"name": name, "role": role, "candidates": ranking}
         self.emit(
             requester.name,
             "route",
             f"{requester.name} selected {name}",
             f"Best eligible match for {role} · {score:g}/100",
-            ranking=ranking,
-            policy="60% capability + 40% trust. Minimum trust 40. No self-delegation.",
+            candidates=ranking,
+            role=role,
+            policy="60% skill + 40% trust. Three distinct workers and a complete route required.",
         )
-        return self.agents[name]
+        await self.wait()
+        if not eligible(agent, role) and (
+            agent.tier == "Restricted" or run["options"].get("approval")
+        ):
+            run["pending"] = {
+                **run["selection"],
+                "token": uuid.uuid4().hex,
+                "tier": agent.tier,
+            }
+            self.verdict = asyncio.get_running_loop().create_future()
+            self.emit(
+                "System",
+                "control",
+                "Approval required",
+                f"{name} · {agent.tier} · {role}",
+                candidates=ranking,
+            )
+            approved = await self.verdict
+            await self.resume.wait()
+            if not approved:
+                self.excluded.add(name)
+                return None
+        return agent
 
-    async def work(self, agent, role, data, truth, requester):
-        if role not in agent.permissions:
-            raise ValueError("Role permission denied")
+    async def work(self, agent, role, data, truth, requester, fault=False):
+        def invalid():
+            return bool(agent.name != "Vex" and eligible(agent, role))
+
+        if invalid():
+            return None
         self.emit(
             agent.name,
             "work",
@@ -318,10 +583,14 @@ class Engine:
                 "audit": "Checking for repeat IDs",
                 "report": "Reconciling the totals",
             }[role],
+            role=role,
         )
         await self.wait()
-        if agent.name == "Vex":
-            output, method = {"duplicates": ["INV-FAKE"]}, "Adversarial fixture"
+        if invalid():
+            return None
+        if fault:
+            output = {"duplicates": [] if truth["duplicates"] else ["INV-FAKE"]}
+            method = "Injected auditor fault"
         else:
             fallback = {
                 "extract": extract,
@@ -329,7 +598,23 @@ class Engine:
                 "report": lambda d: report(**d),
             }[role](data)
             output, method = await self.generate(role, data, fallback, truth)
-        packet = self.packet("work", role=role, output=output)
+        await self.resume.wait()
+        if invalid():
+            return None
+        if (
+            not requester.online
+            or requester.tier == "Quarantined"
+            or not all(requester.allows(p) for p in ("review", "delegate"))
+        ):
+            raise ValueError("Requester permission withdrawn before acceptance")
+        run = self.current
+        packet = self.packet(
+            "work",
+            role=role,
+            output=output,
+            actor=agent.name,
+            source=sha256(encode(run["source"]["lines"])).hexdigest(),
+        )
         signature = agent.sign(packet)
         if not self.gate.verify(agent.name, packet, signature):
             raise ValueError("Unsigned work rejected")
@@ -341,74 +626,115 @@ class Engine:
             "expected": truth,
         }
         if encode(output) != encode(truth):
-            if agent.name != "Vex":
-                raise ValueError("Validation failed")
-            self.current["blocked"] = True
+            run["blocked"] = True
+            self.excluded.add(agent.name)
+            change = self.adjust(agent.name, -25)
+            if role == "audit":
+                run["comparison"] = comparison(
+                    "Incorrect audit decisions",
+                    int(output != truth),
+                    0,
+                    "A signature-only check accepts the submitted list. Source validation rejects it.",
+                )
+                if truth["duplicates"] and not output["duplicates"]:
+                    run["comparison"] = comparison(
+                        "Missed duplicate value",
+                        run["source"]["expected"]["held"],
+                        0,
+                        "Accepting the empty duplicate list would release every repeated invoice. The source check blocks that list.",
+                    )
+                    run["comparison"]["currency"] = True
             self.emit(
-                "Vex",
+                agent.name,
                 "block",
                 "Bad work rejected",
-                "Signed audit invented an invoice ID. " + self.adjust("Vex", -25),
+                f"Signed {role} differs from source · {change} · {agent.tier}",
                 **proof,
             )
+            await self.wait()
             return None
         digest = sha256(encode(packet)).hexdigest()
         self.gate.receipts.add((requester.name, agent.name, digest))
         review = self.packet("review", subject=agent.name, work=digest, rating=5)
         if not self.gate.review(requester, review, requester.sign(review)):
             raise ValueError("Missing verified receipt")
-        credit = sha256(
-            encode([agent.name, role, BATCHES[self.current["batch"]][1]])
-        ).hexdigest()
+        credit = sha256(encode([agent.name, role, run["source"]["lines"]])).hexdigest()
         if credit not in self.rewarded:
             self.rewarded.add(credit)
-            self.current["credits"].append(credit)
+            run["credits"].append(credit)
             reward = self.adjust(agent.name, 2)
         else:
             reward = "Repeat work · no extra credit"
-        title = "Report reconciled"
-        if role == "extract":
-            title = f"{len(output)} invoices extracted"
-        elif role == "audit":
+        if role == "audit":
             count = len(output["duplicates"])
             title = f"{count} duplicate{'s' if count != 1 else ''} found"
+        else:
+            title = (
+                f"{len(output)} invoices extracted"
+                if role == "extract"
+                else "Report reconciled"
+            )
+        run["team"].append(agent.name)
         self.emit(agent.name, "pass", title, method + " · " + reward, **proof)
         return output
 
     async def pipeline(self):
         run = self.current
-        lines = BATCHES[run["batch"]][1]
+        lines = run["source"]["lines"]
         truth = ground_truth(lines)
-        scout = self.agents["Scout"]
-        client = Agent("Intake", "Task owner", "Sandbox", 100, {}, ["review"])
-        self.gate.keys[client.name] = client.key.public_key()
-        rows = await self.work(scout, "extract", lines, truth["extract"], client)
-        await self.wait()
-        if run["scenario"] == "bad":
-            # Explicit fault injection bypasses ranking, never the result verifier.
-            self.emit(
-                "Vex",
-                "attack",
-                "Vex accepts the audit",
-                "Test override assigns work to a malicious auditor before discovery.",
-            )
-            await self.wait()
-            await self.work(self.agents["Vex"], "audit", rows, truth["audit"], scout)
-            await self.wait()
-        auditor = self.partner(scout, "audit")
-        await self.wait()
-        finding = await self.work(auditor, "audit", rows, truth["audit"], scout)
-        await self.wait()
-        writer = self.partner(auditor, "report")
-        await self.wait()
-        totals = await self.work(
-            writer,
-            "report",
-            {"records": rows, "finding": finding},
-            truth["report"],
-            auditor,
+        requester = Agent(
+            "Intake", "Task owner", "Sandbox", 100, {}, ["delegate", "review"]
         )
-        run["result"] = dict(**totals, **finding, rows=rows)
+        self.gate.keys[requester.name] = requester.key.public_key()
+        data = lines
+        answers = {}
+        for index, role in enumerate(ROLES):
+            if role == "audit" and run["scenario"] == "bad":
+                self.emit(
+                    "Vex",
+                    "attack",
+                    "Vex accepts the audit",
+                    "Isolated faulty assignment before discovery",
+                )
+                await self.wait()
+                if (
+                    await self.work(
+                        self.agents["Vex"], role, data, truth[role], requester, True
+                    )
+                    is not None
+                ):
+                    raise ValueError("Bad audit accepted")
+            while True:
+                agent = await self.partner(requester, index)
+                if agent is None:
+                    continue
+                fault = role == "audit" and self.fault
+                output = await self.work(
+                    agent, role, data, truth[role], requester, fault
+                )
+                if fault:
+                    self.fault = False
+                if output is not None:
+                    break
+                self.excluded.add(agent.name)
+                self.emit(
+                    "System",
+                    "control",
+                    "Finding a replacement",
+                    f"{agent.name} could not complete {role}",
+                )
+            answers[role] = output
+            requester = agent
+            data = (
+                output
+                if role == "extract"
+                else {"records": answers["extract"], "finding": output}
+            )
+            if role != "report":
+                await self.wait()
+        run["result"] = dict(
+            **answers["report"], **answers["audit"], rows=answers["extract"]
+        )
 
     async def execute(self):
         run = self.current
@@ -433,5 +759,5 @@ class Engine:
             raise
         except Exception as exc:
             logging.getLogger(__name__).exception("Run %s failed", run["id"])
-            run["status"] = "failed"
+            run.update(status="failed", pending=None, paused=False)
             self.emit("System", "stop", "Run failed", str(exc))

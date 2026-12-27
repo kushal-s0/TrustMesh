@@ -8,20 +8,19 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from mesh import BATCHES, encode, ground_truth
+from mesh import encode, ground_truth, registry
+from policy import ROLES, preview
 
 
 def verify_audit(run):
     if not run["result"] or run["scenario"] not in {"audit", "bad"}:
         raise ValueError("Select a finished invoice audit or recovered bad-work run.")
-    reference = ground_truth(BATCHES[run["batch"]][1])
-    expected = [
-        ("Scout", "extract", "pass"),
-        ("Atlas", "audit", "pass"),
-        ("Echo", "report", "pass"),
-    ]
-    if run["scenario"] == "bad":
-        expected.insert(1, ("Vex", "audit", "block"))
+    source = preview(run["batch"], run.get("options", {}))
+    reference = ground_truth(source["lines"])
+    profiles = registry()
+    digest = sha256(encode(source["lines"])).hexdigest()
+    if "source" in run and run["source"] != source:
+        raise ValueError("Input does not match the synthetic fixture")
     checks = []
     nonces = set()
     for event in run["events"]:
@@ -41,12 +40,32 @@ def verify_audit(run):
             raise ValueError("Wrong run, packet kind or repeated nonce")
         nonces.add(packet["nonce"])
         role = packet["role"]
+        actor = event["actor"]
+        if role not in profiles[actor].skills or packet["kind"] != "work":
+            raise ValueError("Wrong assignment")
+        if ("source" in run or "source" in packet) and (
+            packet["source"] != digest
+            or packet["actor"] != actor
+            or proof["publicKey"] != run["keys"][actor]
+        ):
+            raise ValueError("Assignment or input mismatch")
         correct = encode(packet["output"]) == encode(reference[role])
         if correct != (event["kind"] == "pass"):
             raise ValueError("Decision disagrees with the source invoices")
         checks.append((event["actor"], role, event["kind"], sha256(public).hexdigest()))
-    if [check[:3] for check in checks] != expected:
-        raise ValueError("Missing or unexpected work in the demo route")
+    workers = [c[0] for c in checks if c[2] == "pass"]
+    if (
+        tuple(c[1] for c in checks if c[2] == "pass") != ROLES
+        or len(set(workers)) != 3
+        or "Vex" in workers
+        or run.get("team", workers) != workers
+    ):
+        raise ValueError("Missing or unexpected work in route")
+    failures = [c for c in checks if c[2] == "block"]
+    if run["scenario"] == "bad" and not any(c[0] == "Vex" for c in failures):
+        raise ValueError("Missing rejected adversary assignment")
+    if bool(failures) != run["blocked"] or any(c[0] in workers for c in failures):
+        raise ValueError("Inconsistent rejection history")
     result = {**reference["report"], **reference["audit"], "rows": reference["extract"]}
     if encode(run["result"]) != encode(result):
         raise ValueError("Report differs from the source")
