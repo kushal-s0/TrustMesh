@@ -1,0 +1,60 @@
+# Local data, model caches and exported run evidence
+*.sqlite3*
+*.sqlite
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.gguf
+*.safetensors
+/trustmesh-*.json
+/incident-*.md
+/exports/
+
+# Python environments, packages and tests
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Frontend packages and caches. Keep web/ for zero-build startup.
+node_modules/
+.npm/
+.cache/
+frontend/dist/
+*.tsbuildinfo
+
+# Local configuration, keys and editor files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+
+# Original resources, rehearsal notes and alternate footage
+/Dumroo-Hackathon-*.pdf
+/docs/INTERVIEW.md
+/docs/PLAN.md
+/docs/TrustMesh-Illustrated.mp4
+/local-study/
+
+# Private QA, archives and recovery backups
+.qa/
+*.bundle
+*.zip
+*.7z
+*.tar.gz
