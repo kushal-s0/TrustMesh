@@ -90,8 +90,8 @@ def candidates(agents, index, used=(), exclude=()):
             {
                 "name": agent.name,
                 "skill": agent.skills[role],
-                "trust": agent.score,
-                "match": round(0.6 * agent.skills[role] + 0.4 * agent.score, 1),
+                "trust": agent.reputation[role],
+                "match": agent.match(role),
                 "reason": reason,
             }
         )
@@ -104,12 +104,3 @@ def planned(agents):
         pool = candidates(agents, index, team)
         team.append(next((r["name"] for r in pool if not r["reason"]), None))
     return team
-
-
-def comparison(title, baseline, actual, explanation):
-    return {
-        "metric": title,
-        "baseline": baseline,
-        "actual": actual,
-        "note": explanation,
-    }

@@ -54,6 +54,7 @@ export const attacks = [
 export const money = (n) => "₹" + n.toLocaleString("en-IN");
 export const time = (t) => new Date(t).toLocaleTimeString("en-GB");
 export const icons = {
+  practice: ShieldCheck,
   control: ShieldAlert,
   identity: Fingerprint,
   ready: Radio,
@@ -82,7 +83,15 @@ export function Score({ value }) {
   );
 }
 
-export function MapPanel({ agents, active, onPerson, run, view, plan }) {
+export function MapPanel({
+  agents,
+  active,
+  onPerson,
+  run,
+  view,
+  plan,
+  liveRestored,
+}) {
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const head = run?.events.at(-1);
@@ -91,14 +100,14 @@ export function MapPanel({ agents, active, onPerson, run, view, plan }) {
     (head?.actor === "Vex" ||
       head?.kind === "attack" ||
       head?.kind === "block" ||
-      (run.options?.fault &&
+      ((run.options?.fault || run.isolated) &&
         head?.evidence?.role === "audit" &&
         head.kind === "work" &&
         !run.blocked));
   const defaults = plan || agents.slice(0, 3).map((a) => a.name);
   const roles = ["extract", "audit", "report"];
   const choices = roles.map((r, i) => {
-    let name = run?.team?.[i] || defaults[i];
+    let name = liveRestored ? defaults[i] : run?.team?.[i] || defaults[i];
     if (active && run.selection?.role === r) name = run.selection.name;
     if (
       i === 1 &&
@@ -129,7 +138,13 @@ export function MapPanel({ agents, active, onPerson, run, view, plan }) {
       }
     >
       <div className="panelhead">
-        <h2>{!active && run?.result ? "Completed team" : "Agent network"}</h2>
+        <h2>
+          {liveRestored
+            ? "Live network"
+            : !active && run?.result
+              ? "Completed team"
+              : "Agent network"}
+        </h2>
         <span className="online">
           <i />
           {active

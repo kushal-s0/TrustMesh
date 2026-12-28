@@ -1,3 +1,4 @@
+import { MessageInspector, IncidentDownload } from "./Incident";
 import React, { useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
@@ -143,10 +144,13 @@ export function Profile({ agent: a, index, configure, active }) {
         </div>
         <Score value={a.score} />
       </div>
-      <h4>Capabilities</h4>
+      <h4>Trust by capability</h4>
       <div className="pills">
         {a.skills.map((s) => (
-          <span key={s}>{s}</span>
+          <span key={s}>
+            {s} · {a.reputation?.[s] ?? a.score}/100 · {a.corrections?.[s] || 0}{" "}
+            corrections
+          </span>
         ))}
       </div>
       {configure && <Controls a={a} configure={configure} active={active} />}
@@ -164,7 +168,7 @@ export function Profile({ agent: a, index, configure, active }) {
       <p>
         {index === 3
           ? "Isolated from normal discovery. Only included in attack simulations."
-          : "Verified on startup. Eligible for discovery at 40 trust or higher. Each distinct, verified assignment earns up to 2 points."}
+          : "Verified on startup. Eligible for discovery at 40 trust or higher. Distinct verified work earns up to 2 points. Corrected drafts earn none. Repeated corrections lower trust for that skill."}
       </p>
     </>
   );
@@ -181,7 +185,8 @@ export function Guide({ enabled, setEnabled, available }) {
       <h4>1 · Discover</h4>
       <p>
         Intake finds an extractor, who selects an auditor. The auditor finds a
-        reporter. Agents rank permitted partners by 60% skill and 40% trust.
+        reporter. Agents rank permitted partners by 60% skill and 40% trust in
+        that particular skill.
       </p>
       <h4>2 · Verify</h4>
       <p>
@@ -330,6 +335,7 @@ export function Replay({ run, initial, batches }) {
           selection={{ ...e.evidence, name: e.title.split(" selected ")[1] }}
         />
       )}
+      <MessageInspector run={run} idx={idx} move={move} />
       {done && <Comparison item={run.comparison} />}
       {e.evidence && Object.keys(e.evidence).length > 0 && (
         <details key={idx}>
@@ -377,6 +383,7 @@ export function Replay({ run, initial, batches }) {
           <Rows rows={r.rows} flag />
         </>
       )}
+      {run.blocked && <IncidentDownload run={run} />}
       <a
         className="textlink download"
         href={

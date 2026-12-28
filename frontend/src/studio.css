@@ -1099,3 +1099,163 @@ hr {
     gap: 15px;
   }
 }
+.insider {
+  margin-top: 20px;
+  background:
+    radial-gradient(circle at 8% 82%, #5735a4, transparent 24%),
+    linear-gradient(110deg, #201a4f, #14234a);
+  border-radius: 20px;
+  display: flex;
+  gap: 26px;
+  align-items: center;
+  padding: 24px 32px;
+  color: white;
+  overflow: hidden;
+}
+.insider h2 {
+  font-size: 26px;
+  color: white;
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+.insider small {
+  color: #c4bcff;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+}
+.insider p {
+  max-width: 580px;
+  line-height: 1.6;
+  color: #dfe5ff;
+  margin: 0;
+}
+.insider button {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 12px;
+  font-weight: 680;
+  background: #fff;
+  color: #342577;
+  white-space: nowrap;
+  padding: 14px 19px;
+}
+.insider button:hover {
+  background: #dfe8ff;
+}
+.insider button svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.orbit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  border: 1px dashed #f6efff8c;
+  box-shadow:
+    0 0 0 13px #ccc4ff11,
+    0 0 0 30px #ccc4ff09;
+}
+.orbit svg {
+  width: 100px;
+  height: 100px;
+}
+.trail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.trail small,
+.mail section small {
+  display: block;
+  margin-top: 6px;
+}
+.milestones,
+.milestones button,
+.mail > div,
+.mail button,
+.mail b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.milestones button,
+.mail button {
+  font-weight: 600;
+  border-radius: 9px;
+  font-size: 12px;
+  padding: 8px;
+  background: var(--soft);
+  color: var(--blue);
+}
+.milestones i {
+  border-radius: 50%;
+  background: var(--blue);
+  color: var(--surface);
+  font-style: normal;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+}
+.milestones button:disabled {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.mail button.block {
+  color: #da4163;
+}
+.mail button[aria-pressed="true"],
+.milestones button:enabled:hover,
+.mail button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.mail section {
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 12px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.mail code {
+  font-size: 12px;
+}
+.demo .chapters {
+  display: flex;
+  flex-wrap: wrap;
+}
+.demo .chapters button {
+  flex: 1;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .insider {
+    padding: 22px;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .orbit {
+    display: none;
+  }
+  .insider button {
+    width: 100%;
+  }
+  .trail {
+    padding: 14px;
+  }
+  .demo .chapters button {
+    min-width: 125px;
+  }
+}

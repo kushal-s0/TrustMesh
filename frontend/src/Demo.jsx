@@ -15,29 +15,28 @@ export default function Demo({ recording }) {
   const end = idx === run.events.length - 1;
   const last = end && chapter === runs.length - 1;
   const e = run.events[idx];
-  const offline =
-    run.events
-      .find((x) => x.evidence?.candidates)
-      ?.evidence.candidates.filter((x) => x.reason === "Offline")
-      .map((x) => x.name) || [];
-  const agents = initial.agents.map((a) => ({
-    ...a,
-    online: !offline.includes(a.name),
-    score: e.scores[a.name],
-    tier:
-      e.scores[a.name] < 40
-        ? "Quarantined"
-        : e.scores[a.name] < 70
-          ? "Restricted"
-          : e.scores[a.name] < 90
-            ? "Trusted"
-            : "Highly trusted",
-  }));
+  const offline = e.profiles?.filter((a) => !a.online).map((a) => a.name) || [];
+  const agents =
+    e.profiles ||
+    initial.agents.map((a) => ({
+      ...a,
+      online: !offline.includes(a.name),
+      score: e.scores[a.name],
+      tier:
+        e.scores[a.name] < 40
+          ? "Quarantined"
+          : e.scores[a.name] < 70
+            ? "Restricted"
+            : e.scores[a.name] < 90
+              ? "Trusted"
+              : "Highly trusted",
+    }));
   const visible = run.events.slice(0, idx + 1);
   const lastRoute = visible.filter((x) => x.kind === "route").at(-1);
   const partial = {
     ...run,
     events: visible,
+    blocked: visible.some((x) => x.kind === "block"),
     team: visible.filter((x) => x.kind === "pass").map((x) => x.actor),
     selection: lastRoute
       ? {
@@ -80,7 +79,9 @@ export default function Demo({ recording }) {
             {offline.length > 0 && (
               <span className="tag">{offline.join(", ")} offline</span>
             )}
-            <span className="online">Local Qwen 2.5 3B</span>
+            <span className="online">
+              {run.ai ? "Local Qwen 2.5 3B" : "Local rules"}
+            </span>
           </div>
         </div>
       </header>
@@ -99,7 +100,13 @@ export default function Demo({ recording }) {
         <div className="workspace">
           <MapPanel
             agents={agents}
-            plan={run.team.length === 3 ? run.team : initial.plan}
+            plan={
+              run.isolated
+                ? initial.plan
+                : run.team.length === 3
+                  ? run.team
+                  : initial.plan
+            }
             active={!end}
             run={partial}
             onPerson={(a) => open({ a })}

@@ -35,6 +35,7 @@ import {
 } from "./Studio";
 import { Attacks, MapPanel, Feed, Score, status, money } from "./Network";
 import { Dialog, Challenge, Guide, Inputs, Profile, Replay } from "./Details";
+import { Incident } from "./Incident";
 import Demo from "./Demo";
 import "./style.css";
 import "./details.css";
@@ -145,7 +146,10 @@ function App() {
     post("configure", { name, action, permission });
   const control = (action) =>
     post("control", { id: run.id, action, token: run.pending?.token });
-  const challenge = (scenario) => show({ type: "attack", scenario });
+  const challenge = (scenario) =>
+    scenario === "insider"
+      ? start("insider", "travel", {})
+      : show({ type: "attack", scenario });
   const start = (
     scenario,
     key = batch,
@@ -311,20 +315,23 @@ function App() {
             <div className="row">
               <div>
                 <h2>
-                  Approve {run.pending.name} for {run.pending.role}?
+                  {run.pending.recovery
+                    ? "Should Atlas earn access again?"
+                    : `Approve ${run.pending.name} for ${run.pending.role}?`}
                 </h2>
                 <small>
-                  {run.pending.tier} · {run.source.label} · expected hold{" "}
-                  {money(run.source.expected.held)}
+                  {run.pending.recovery
+                    ? "Nova completed the audit. A fresh signed test can restore access. The trust penalty stays."
+                    : `${run.pending.tier} · ${run.source.label} · expected hold ${money(run.source.expected.held)}`}
                 </small>
               </div>
               <div className="actions">
                 <button className="secondary" onClick={() => control("reject")}>
-                  Reject
+                  {run.pending.recovery ? "Keep isolated" : "Reject"}
                 </button>
                 <button className="primary" onClick={() => control("approve")}>
                   <Check />
-                  Approve
+                  {run.pending.recovery ? "Authorize test" : "Approve"}
                 </button>
               </div>
             </div>
@@ -352,7 +359,18 @@ function App() {
                       .filter((n) => run.scores[n] < run.before[n])
                       .map((n) => (
                         <React.Fragment key={n}>
-                          {n} trust {run.before[n]} → {run.scores[n]} ·{" "}
+                          {n} trust {run.before[n]} →{" "}
+                          {run.isolated && n === "Atlas" && (
+                            <>
+                              {
+                                run.events.findLast(
+                                  (e) => e.kind === "practice",
+                                )?.scores.Atlas
+                              }{" "}
+                              →{" "}
+                            </>
+                          )}
+                          {run.scores[n]} ·{" "}
                         </React.Fragment>
                       ))}
                   {run.result
@@ -367,10 +385,12 @@ function App() {
                 </b>
               </button>
             )}
+            {run?.isolated && <Incident run={run} view={view} />}
             <div className="workspace">
               <MapPanel
                 agents={agents}
                 plan={data.plan}
+                liveRestored={run?.isolated && !active}
                 active={active}
                 run={run}
                 onPerson={onPerson}
@@ -381,7 +401,7 @@ function App() {
                 boot={data.boot}
                 active={active}
                 view={view}
-                history={() => goto(2)}
+                history={() => goto(4)}
               />
             </div>
             {run?.comparison && (
@@ -405,7 +425,13 @@ function App() {
             <Attacks active={locked} choose={challenge} />
           </>
         )}
-        {page === 1 && (
+        {active && run.isolated && page !== 0 && (
+          <p className="panel optionsPanel">
+            Showing temporary sandbox identities. Finish or stop the challenge
+            to return to live profiles.
+          </p>
+        )}
+        {page === 1 && !(active && run.isolated) && (
           <Roster agents={agents} onPerson={onPerson} configure={configure} />
         )}
         {page === 2 && (
@@ -418,10 +444,14 @@ function App() {
             setResults={setResults}
           />
         )}
-        {page === 3 && (
-          <Analytics agents={agents} history={history} onPerson={onPerson} />
+        {page === 3 && !(active && run.isolated) && (
+          <Analytics
+            agents={agents}
+            history={history.filter((r) => r.scenario !== "insider")}
+            onPerson={onPerson}
+          />
         )}
-        {page === 5 && (
+        {page === 5 && !(active && run.isolated) && (
           <Playground
             {...{
               settings,
@@ -449,7 +479,10 @@ function App() {
                     <History />
                   </span>
                   <div>
-                    <b>{r.title}</b>
+                    <b>
+                      {r.title}
+                      {r.scenario === "insider" ? " · Sandbox" : ""}
+                    </b>
                     <small>
                       {r.label || batches[r.batch]?.[0]} ·{" "}
                       {new Date(r.time).toLocaleString()}
@@ -478,7 +511,7 @@ function App() {
             <Profile
               agent={agent}
               index={agents.indexOf(agent)}
-              configure={configure}
+              configure={active && run.isolated ? null : configure}
               active={active}
             />
           )}

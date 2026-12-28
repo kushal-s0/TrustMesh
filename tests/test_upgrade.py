@@ -94,7 +94,7 @@ class UpgradeTests(unittest.IsolatedAsyncioTestCase):
             r = await self.run_task("bad", "custom", **opts)
             self.assertEqual(len(r["result"]["rows"]), count)
             self.assertEqual(len(r["source"]["conflicts"]), 1)
-            self.assertEqual(r["result"]["held"], r["comparison"]["baseline"])
+            self.assertEqual(r["result"]["held"], r["comparison"]["difference"])
             self.assertTrue(verify_audit(r))
         with self.assertRaises(ValueError):
             preview("custom", dict(opts, altered=3))

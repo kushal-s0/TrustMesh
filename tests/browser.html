@@ -1,0 +1,102 @@
+<!doctype html><meta charset="utf-8" /><title>
+  TrustMesh interaction tests
+</title>
+<style>
+  body {
+    font: 15px system-ui;
+    color: #102f63;
+  }
+  iframe {
+    width: 100%;
+    height: 75vh;
+    border: none;
+  }
+</style>
+<h2>TrustMesh · Offline browser tests</h2>
+<output>Running…</output>
+<iframe src="/" title="Test dashboard"></iframe>
+<script type="module">
+  const frame = document.querySelector("iframe"),
+    log = document.querySelector("output"),
+    results = [];
+  const doc = () => frame.contentDocument;
+  async function wait(callback, description) {
+    const start = Date.now();
+    while (Date.now() - start < 15000) {
+      const item = callback();
+      if (item) return item;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    throw Error("Waiting for " + description);
+  }
+  const click = async (name) =>
+    (
+      await wait(
+        () =>
+          Array.from(doc().querySelectorAll("button:enabled")).find(
+            (b) => (b.ariaLabel || b.textContent.trim()) === name,
+          ),
+        name,
+      )
+    ).click();
+  const find = async (selector) =>
+    wait(() => doc().querySelector(selector), selector);
+  const has = async (text) =>
+    wait(() => doc().body?.innerText.includes(text), text);
+  function pass(label) {
+    results.push(label);
+    log.textContent = results.map((x) => "✓ " + x).join("  ");
+  }
+  try {
+    await click("Run task");
+    await click("Pause");
+    await click("Resume");
+    await click("Stop run");
+    await find(".result.stopped");
+    pass("Pause, resume, stop");
+    await click("Run task");
+    await find(".result.complete");
+    await has("7,210");
+    pass("Verified audit");
+    for (let i = 0; i < 3; i++) {
+      (await find(".attackcard.c" + i + ":enabled")).click();
+      await click("Run attack");
+      await find(".result.blocked");
+      await find(".compareCard");
+      pass(["Impersonation", "Reviews", "Bad work"][i]);
+    }
+    await click("Attack Lab");
+    await click("Run all safety tests");
+    await has("9/9 passed");
+    pass("Safety suite");
+    await click("Start challenge");
+    await click("Authorize test");
+    await find(".result.blocked");
+    await has("Test passed");
+    await has("10,175");
+    await has("7,075");
+    pass("Insider recovery");
+    (await find(".result.blocked")).click();
+    await find('dialog a[download$=".md"]');
+    await find('dialog a[download$=".json"]');
+    (await find(".mail button.block")).click();
+    await has("Output rejected by source check");
+    pass("Signed evidence and exports");
+    await click("Close");
+    await click("Run history");
+    await find(".history button");
+    pass("History");
+    frame.style.width = "390px";
+    await click("Attack Lab");
+    await find(".insider");
+    await wait(
+      () => doc().documentElement.scrollWidth <= frame.clientWidth,
+      "mobile fit",
+    );
+    pass("Mobile fit");
+    log.textContent =
+      "PASS · " + results.length + " checks · " + log.textContent;
+  } catch (e) {
+    log.textContent = "FAIL · " + e.message + " · " + log.textContent;
+  }
+</script>

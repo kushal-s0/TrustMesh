@@ -45,6 +45,7 @@ SCENARIOS = {
     "impersonation": "Impersonation",
     "reviews": "Fake reviews",
     "bad": "Bad work",
+    "insider": "Insider threat",
 }
 MODEL = "qwen2.5:3b"
 
@@ -68,6 +69,15 @@ class Agent:
     online: bool = True
     isolated: bool = False
     revoked: set = field(default_factory=set)
+
+    reputation: dict = field(default_factory=dict)
+    corrections: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.reputation = {role: self.score for role in self.skills}
+
+    def match(self, role):
+        return round(0.6 * self.skills[role] + 0.4 * self.reputation[role], 1)
 
     @property
     def tier(self):
@@ -93,6 +103,8 @@ class Agent:
             "online": self.online,
             "tier": self.tier,
             "ratings": self.skills,
+            "reputation": self.reputation.copy(),
+            "corrections": self.corrections.copy(),
             "fingerprint": sha256(public).hexdigest(),
             "publicKey": public.hex(),
         }
@@ -114,9 +126,7 @@ class Agent:
                 or not candidate.allows(capability)
             ):
                 continue
-            ranked.append(
-                (round(0.6 * skill + 0.4 * candidate.score, 1), candidate.name)
-            )
+            ranked.append((candidate.match(capability), candidate.name))
         if not ranked:
             raise ValueError("No qualified partner")
         return sorted(ranked, key=lambda item: (-item[0], item[1]))
@@ -230,32 +240,58 @@ def extract(lines):
     return records
 
 
+def decisions(records, repeated_ids):
+    """Translate the auditor's repeat list into addressed per-row decisions."""
+    remaining = list(repeated_ids)
+    rows = []
+    seen = set()
+    for index, row in enumerate(records):
+        key = row["id"]
+        hold = key in seen and key in remaining
+        if hold:
+            remaining.remove(key)
+        rows.append({"row": index, "id": key, "action": "hold" if hold else "approve"})
+        seen.add(key)
+    if remaining:
+        raise ValueError("Audit references unknown copies")
+    return {"duplicates": repeated_ids, "decisions": rows}
+
+
 def audit(records):
-    # Synthetic IDs are globally unique per invoice. Keep the first occurrence.
     seen = set()
     repeats = []
     for record in records:
         if record["id"] in seen:
             repeats.append(record["id"])
         seen.add(record["id"])
-    return {"duplicates": repeats}
+    return decisions(records, repeats)
 
 
 def report(records, finding, approved=None):
-    amounts = {}
-    for row in records:
-        amounts.setdefault(row["id"], row["amount"])
-    if approved is None:
-        approved = list(amounts)
-    if approved != list(amounts):
-        raise ValueError("Approved IDs do not match the unique invoices")
-    gross = sum(r["amount"] for r in records)
-    net = sum(amounts[i] for i in approved)
+    """Use only the signed dispositions. An auditor error must be visible downstream."""
+    entries = finding["decisions"]
+    if len(entries) != len(records):
+        raise ValueError("Incomplete audit")
+    payable = []
+    net = gross = 0
+    for index, (record, entry) in enumerate(zip(records, entries, strict=True)):
+        if (
+            entry["row"] != index
+            or entry["id"] != record["id"]
+            or entry["action"] not in ("hold", "approve")
+        ):
+            raise ValueError("Invalid invoice decision")
+        gross += record["amount"]
+        if entry["action"] == "approve":
+            net += record["amount"]
+            payable.append(record["id"])
+    if approved is not None and approved != payable:
+        raise ValueError("Report disagrees with the signed audit")
     return {
         "submitted": gross,
         "held": gross - net,
         "approved": net,
-        "count": len(finding["duplicates"]),
+        "count": len(records) - len(payable),
     }
 
 
@@ -273,9 +309,15 @@ def ground_truth(lines):
             duplicates.append(code)
         first.setdefault(code, int(amount))
     net = sum(first.values())
+    reference = []
+    first_index = {}
+    for index, row in enumerate(rows):
+        code = row["id"]
+        action = "approve" if first_index.setdefault(code, index) == index else "hold"
+        reference.append({"row": index, "id": code, "action": action})
     return {
         "extract": rows,
-        "audit": {"duplicates": duplicates},
+        "audit": {"duplicates": duplicates, "decisions": reference},
         "report": {
             "submitted": total,
             "held": total - net,
@@ -300,7 +342,9 @@ def prompt_for(role, data):
             "Actual input: " + json.dumps([r["id"] for r in data])
         )
     return (
-        "Build the approved invoice list for a report. Deduplicate in original order. "
-        'Example ["A","B","A","C"] gives {"approved":["A","B","C"]}. JSON only. '
-        "Actual input: " + json.dumps([r["id"] for r in data["records"]])
+        'Return only IDs marked approve, preserving order. Example [["A","approve"],["B","hold"]] '
+        'gives {"approved":["A"]}. JSON only. Actual input: '
+        + json.dumps(
+            [[entry["id"], entry["action"]] for entry in data["finding"]["decisions"]]
+        )
     )

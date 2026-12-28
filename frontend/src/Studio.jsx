@@ -22,7 +22,7 @@ export function Candidates({ selection }) {
     <div className="ranking">
       <div className="row">
         <h3>{selection.role} candidates</h3>
-        <small>60% skill + 40% trust</small>
+        <small>60% skill + 40% role trust</small>
       </div>
       {selection.candidates.map((a) => (
         <div
@@ -56,14 +56,28 @@ export function Comparison({ item }) {
       <h3>{item.metric}</h3>
       <div>
         <section>
-          <small>Unprotected simulation</small>
+          <small>
+            {item.baselineMs != null ? "Baseline" : "Unprotected simulation"}
+          </small>
           <strong>{value(item.baseline)}</strong>
+          {item.baselineMs != null && <small>{item.baselineMs} ms</small>}
         </section>
         <section>
           <small>With TrustMesh</small>
           <strong>{value(item.actual)}</strong>
+          {item.actualMs != null && <small>{item.actualMs} ms</small>}
         </section>
       </div>
+      {item.difference != null && (
+        <p>
+          <b>{money(Math.abs(item.difference))}</b>{" "}
+          {item.difference < 0
+            ? "restored to the payout"
+            : item.difference > 0
+              ? "in excess payments prevented"
+              : "change in payout"}
+        </p>
+      )}
       <small>{item.note}</small>
     </div>
   );
@@ -121,9 +135,9 @@ export function Controls({ a, configure, active }) {
         )}
       </div>
       <small>
-        Below 70 requires approval. Below 40 or manually quarantined means no
+        Below 70 requires approval. Below 40 or quarantined means no
         assignments. Recovery uses a fresh signed test while online and idle. A
-        pass clears manual isolation and restores up to 20 points toward 70.
+        pass clears isolation and restores up to 20 points toward 70.
       </small>
       {note && <p role="status">{note}</p>}
     </div>
@@ -313,7 +327,7 @@ export function Playground({
         </label>
         <small>
           One wrong signed result costs the actual worker 25 trust points and
-          triggers reassignment.
+          triggers reassignment. A highly trusted worker is also quarantined.
         </small>
         <label className="switchline">
           <input
@@ -429,6 +443,23 @@ export function Lab({ choose, locked, post, latest, results, setResults }) {
   return (
     <div className="lab">
       <Attacks active={locked} choose={choose} />
+      <section className="insider">
+        <div className="orbit">
+          <Bot i={1} />
+        </div>
+        <div>
+          <small>FEATURED CHALLENGE　 /　 ISOLATED RUN</small>
+          <h2>Insider threat</h2>
+          <p>
+            Atlas earns your trust, then signs a false audit. Watch Nova take
+            over and decide whether Atlas can return.
+          </p>
+        </div>
+        <button disabled={locked} onClick={() => choose("insider")}>
+          <Play />
+          Start challenge
+        </button>
+      </section>
       <div className="labgrid">
         <section className="panel optionsPanel">
           <div className="row">
