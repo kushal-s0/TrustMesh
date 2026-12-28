@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from hashlib import sha256
-from time import time
+from time import perf_counter, time
 
 import aiohttp
 
@@ -32,8 +32,11 @@ from policy import (
     candidates,
     eligible,
     integer,
+    judge_registry,
+    outcome,
     planned,
     preview,
+    workload,
 )
 from protocol import audit_comparison, exchange, fingerprint, paired, validate
 
@@ -50,14 +53,24 @@ class Engine:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, data TEXT)"
         )
+        self.defaults = [
+            {"name": a.name, "score": a.score, "skills": a.skills.copy()}
+            for a in registry().values()
+            if a.name != "Vex"
+        ]
         self.live_state = None
         self.agents = registry()
         self.rewarded = set()
+        self.families = set()
         self.history = []
         for (data,) in self.db.execute("SELECT data FROM runs ORDER BY rowid"):
             run = json.loads(data)
             if run["status"] == "running":
                 run["status"] = "stopped"
+                run.update(pending=None, paused=False, outcome="interrupted")
+                for name, state in run.get("faults", {}).items():
+                    if state == "armed":
+                        run["faults"][name] = "interrupted"
                 run["events"].append(
                     {
                         "time": now(),
@@ -74,6 +87,21 @@ class Engine:
             for name, score in run["scores"].items():
                 self.agents[name].score = score
             self.rewarded.update(run["credits"])
+            # Migrate past rewards without changing any original records.
+            if run.get("source") and run["credits"]:
+                for ev in run["events"]:
+                    if ev["kind"] != "pass":
+                        continue
+                    name = ev["actor"]
+                    role = ev["evidence"]["packet"]["role"]
+                    lines = run["source"]["lines"]
+                    credit, family = workload(name, role, lines)
+                    if (
+                        credit in run["credits"]
+                        or fingerprint([name, role, lines]) in run["credits"]
+                    ):
+                        self.rewarded.add(credit)
+                        self.families.add(family)
             self.history.insert(0, run)
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, data TEXT)"
@@ -87,6 +115,7 @@ class Engine:
             agent.corrections.update(values.get("corrections", {}))
             agent.online = values["online"]
             agent.isolated = values["isolated"]
+        self.record_profiles = False
         self.pace = pace
         self.current = None
         self.worker = None
@@ -141,6 +170,7 @@ class Engine:
             "batches": BATCHES,
             "boot": self.boot[:12],
             "plan": planned(self.agents),
+            "defaults": self.defaults,
             "run": self.current,
             "history": [
                 {
@@ -195,12 +225,16 @@ class Engine:
         for key in ("fault", "approval"):
             if key in options and type(options[key]) is not bool:
                 raise ValueError("Invalid option")
+        if scenario == "judge" and batch != "custom":
+            raise ValueError("Choose a generated batch")
         if scenario == "insider":
             batch, options = "travel", {}
         source = preview(batch, options)
-        if scenario == "insider":
-            self.live_state = self.agents, self.rewarded
-            self.agents = registry()
+        if scenario in ("insider", "judge"):
+            sandbox = judge_registry(options) if scenario == "judge" else registry()
+            self.live_state = self.agents, self.rewarded, self.families
+            self.agents = sandbox
+            self.families = set()
             self.rewarded = set()
         self.intake = Agent(
             "Intake", "Task owner", "Sandbox", 100, {}, ["delegate", "review"]
@@ -208,14 +242,22 @@ class Engine:
         self.rejected = None
         scores = {a.name: a.score for a in self.agents.values()}
         uses_model = (
-            scenario in {"audit", "bad", "insider"}
+            scenario in {"audit", "bad", "insider", "judge"}
             and use_ai
             and self.available
             and len(source["lines"]) <= 10
         )
         run = {
-            "version": 2,
-            "isolated": scenario == "insider",
+            "version": 3,
+            "isolated": self.live_state is not None,
+            "faults": {
+                n: "armed"
+                for n, c in options.get("workers", {}).items()
+                if c.get("fault")
+            }
+            if scenario == "judge"
+            else {},
+            "outcome": None,
             "id": uuid.uuid4().hex,
             "time": now(),
             "scenario": scenario,
@@ -239,6 +281,17 @@ class Engine:
             "comparison": None,
             "keys": {n: a.profile()["publicKey"] for n, a in self.agents.items()},
         }
+        if (
+            scenario in ("insider", "bad")
+            or scenario == "audit"
+            and options.get("fault")
+        ):
+            run["faults"][
+                {"insider": "Atlas", "bad": "Vex"}.get(scenario, "selected auditor")
+            ] = "armed"
+        if scenario == "insider":
+            run["insider"] = planned(self.agents)[1]
+            run["faults"] = {run["insider"]: "armed"}
         self.current = run
         self.history.insert(0, run)
         self.gate = Gate(self.agents, run["id"])
@@ -390,6 +443,27 @@ class Engine:
                 "scores": run["scores"].copy(),
             }
         )
+        if self.record_profiles:
+            run["events"][-1]["profiles"] = [a.profile() for a in self.agents.values()]
+        if run["status"] != "running":
+            run["outcome"] = outcome(run)
+            for name, state in run["faults"].items():
+                if state == "armed":
+                    run["faults"][name] = (
+                        "interrupted"
+                        if run["status"] == "stopped"
+                        else "failed"
+                        if run["status"] == "failed"
+                        else "prevented"
+                    )
+
+            # Browser JSON exports turn 90.0 into 90. Normalize before signing.
+            def browser_number(raw):
+                value = float(raw)
+                return int(value) if value.is_integer() else value
+
+            run.update(json.loads(encode(run), parse_float=browser_number))
+            run["seal"] = self.intake.sign(run)
         self.save(run)
         self.notify()
 
@@ -426,7 +500,7 @@ class Engine:
 
     def restore_live(self):
         if self.live_state is not None:
-            self.agents, self.rewarded = self.live_state
+            self.agents, self.rewarded, self.families = self.live_state
             self.live_state = None
             self.notify()
 
@@ -514,6 +588,15 @@ class Engine:
             f"{count} fake reviews rejected",
             "Valid signatures, zero matched work receipts. " + self.adjust("Vex", -10),
             rejected=[a.name for a, _, _ in claims],
+            claims=[
+                {
+                    "reviewer": a.name,
+                    "publicKey": a.profile()["publicKey"],
+                    "packet": p,
+                    "signature": sig,
+                }
+                for a, p, sig in claims
+            ],
             receipts=0,
             target="Vex",
         )
@@ -522,38 +605,41 @@ class Engine:
         """Use fresh test identities and two unique signed warmups before the live fault."""
         run = self.current
         intake = self.intake
-        atlas = self.agents["Atlas"]
+        name = run["insider"]
+        worker = self.agents[name]
         for key in ("studio", "office"):
             rows = extract(BATCHES[key][1])
-            messages = exchange(self.gate, intake, atlas, "audit", rows)
+            messages = exchange(self.gate, intake, worker, "audit", rows)
             result = audit(rows)
             packet = self.packet(
                 "practice",
-                actor=atlas.name,
+                actor=worker.name,
                 completed=int(time()),
                 output=result,
                 acceptance=fingerprint(messages["acceptance"]),
             )
-            signature = atlas.sign(packet)
+            signature = worker.sign(packet)
             if (
-                not self.gate.verify(atlas.name, packet, signature)
+                not self.gate.verify(worker.name, packet, signature)
                 or result != ground_truth(BATCHES[key][1])["audit"]
             ):
                 raise ValueError("Practice audit failed")
             work = fingerprint(packet)
-            self.gate.receipts.add((intake.name, atlas.name, work))
-            review = self.packet("review", subject=atlas.name, work=work, rating=5)
-            if not self.gate.review(intake, review, intake.sign(review)):
+            self.gate.receipts.add((intake.name, worker.name, work))
+            review = self.packet("review", subject=worker.name, work=work, rating=5)
+            feedback = {"packet": review, "signature": intake.sign(review)}
+            if not self.gate.review(intake, review, feedback["signature"]):
                 raise ValueError("Practice credit denied")
             self.emit(
-                "Atlas",
+                name,
                 "practice",
                 "Verified practice audit",
-                BATCHES[key][0] + " · " + self.adjust("Atlas", 2, "audit"),
+                BATCHES[key][0] + " · " + self.adjust(name, 2, "audit"),
                 messages=messages,
                 packet=packet,
                 signature=signature,
                 batch=key,
+                feedback=feedback,
             )
             await self.wait()
         self.emit(
@@ -564,21 +650,22 @@ class Engine:
         )
         await self.wait()
         await self.pipeline()
-        if not run["blocked"] or not atlas.isolated:
+        if not run["blocked"] or not worker.isolated:
             raise ValueError("Expected insider rejection missing")
         run["pending"] = {
             "token": uuid.uuid4().hex,
-            "name": "Atlas",
+            "name": name,
             "role": "recovery",
-            "tier": atlas.tier,
+            "tier": worker.tier,
             "recovery": True,
         }
         self.verdict = asyncio.get_running_loop().create_future()
         self.emit(
             "Operator",
             "control",
-            "Review Atlas recovery",
-            "Nova replaced Atlas. Keep Atlas isolated or authorize a fresh signed test.",
+            f"Review {name} recovery",
+            f"{run['team'][1]} replaced {name}. Keep {name} isolated or authorize a fresh signed test.",
+            recovery_prompt=True,
         )
         approved = await self.verdict
         await self.resume.wait()
@@ -595,15 +682,15 @@ class Engine:
             rows = extract(lines)
             result = audit(rows)
             test = self.packet("recovery", source=fingerprint(lines), output=result)
-            signature = atlas.sign(test)
+            signature = worker.sign(test)
             passed = (
-                self.gate.verify("Atlas", test, signature)
+                self.gate.verify(name, test, signature)
                 and result == ground_truth(lines)["audit"]
             )
             if passed:
-                atlas.isolated = False
+                worker.isolated = False
             self.emit(
-                "Atlas",
+                name,
                 "control",
                 "Recovery passed" if passed else "Recovery failed",
                 "Access restored · penalty retained"
@@ -614,12 +701,20 @@ class Engine:
                 lines=lines,
             )
         run["recovery"] = (
-            "Kept isolated" if atlas.isolated else "Test passed · readmitted"
+            "Kept isolated" if worker.isolated else "Test passed · readmitted"
         )
 
     async def generate(self, role, data, fallback, truth):
         if not self.current["ai"]:
             return fallback, "Local rules"
+        started = perf_counter()
+        self.draft = {
+            "model": MODEL,
+            "input": data,
+            "prompt": prompt_for(role, data),
+            "response": None,
+            "verdict": "mismatch",
+        }
         try:
             body = {
                 "model": MODEL,
@@ -633,7 +728,8 @@ class Engine:
                 OLLAMA + "generate", json=body, timeout=aiohttp.ClientTimeout(total=25)
             ) as response:
                 response.raise_for_status()
-                parsed = json.loads((await response.json())["response"])
+                self.draft["response"] = (await response.json())["response"]
+                parsed = json.loads(self.draft["response"])
             result = parsed["rows"] if role == "extract" else parsed
             if role == "audit":
                 result = decisions(data, parsed["duplicates"])
@@ -643,12 +739,17 @@ class Engine:
                     raise ValueError("Malformed approved list")
                 result = report(**data, approved=parsed["approved"])
             if encode(result) == encode(truth):
+                self.draft["verdict"] = "accepted"
                 return result, "Qwen 2.5 3B"
             return fallback, "Model mismatch · recomputed by rules"
         except (aiohttp.ClientError, TimeoutError):
+            self.draft["verdict"] = "unavailable"
             return fallback, "Model unavailable · rules used"
         except (ValueError, KeyError, TypeError):
             return fallback, "Model mismatch · recomputed by rules"
+
+        finally:
+            self.draft["ms"] = round((perf_counter() - started) * 1000, 1)
 
     async def partner(self, requester, index):
         role = ROLES[index]
@@ -681,6 +782,8 @@ class Engine:
             f"{requester.name} selected {name}",
             f"Best eligible match for {role} · {score:g}/100",
             candidates=ranking,
+            selected=name,
+            profile=agent.profile(),
             role=role,
             policy="60% skill + 40% role trust. Three distinct workers and a complete route required.",
         )
@@ -729,12 +832,19 @@ class Engine:
         await self.wait()
         if invalid():
             return None
+        self.draft = None
         if fault:
-            output = decisions(data, [])
-            if not truth["duplicates"]:
-                output["decisions"][-1]["action"] = "hold"
-                output["duplicates"] = [data[-1]["id"]]
-            method = "Injected auditor fault"
+            if role == "audit":
+                output = decisions(data, [])
+                if not truth["duplicates"]:
+                    output["decisions"][-1]["action"] = "hold"
+                    output["duplicates"] = [data[-1]["id"]]
+            elif role == "extract":
+                output = extract(data)
+                output[0]["amount"] += 100
+            else:
+                output = {**truth, "approved": truth["approved"] + 100}
+            method = "Injected " + role + " fault"
         else:
             fallback = {
                 "extract": extract,
@@ -776,8 +886,15 @@ class Engine:
         }
         if encode(output) != encode(truth):
             run["blocked"] = True
+            if fault:
+                label = (
+                    agent.name if agent.name in run["faults"] else "selected auditor"
+                )
+                run["faults"][label] = "blocked"
             self.excluded.add(agent.name)
-            if agent.name != "Vex" and agent.score >= 90:
+            if agent.name != "Vex" and (
+                agent.score >= 90 or run["scenario"] == "insider"
+            ):
                 agent.isolated = True
             change = self.adjust(agent.name, -25, role)
             if role == "audit":
@@ -794,10 +911,15 @@ class Engine:
         digest = sha256(encode(packet)).hexdigest()
         self.gate.receipts.add((requester.name, agent.name, digest))
         review = self.packet("review", subject=agent.name, work=digest, rating=5)
-        if not self.gate.review(requester, review, requester.sign(review)):
+        proof["feedback"] = {"packet": review, "signature": requester.sign(review)}
+        if not self.gate.review(requester, review, proof["feedback"]["signature"]):
             raise ValueError("Missing verified receipt")
-        credit = sha256(encode([agent.name, role, run["source"]["lines"]])).hexdigest()
+        credit, family = workload(agent.name, role, run["source"]["lines"])
+        proof["credit"] = "repeat"
+        if self.draft is not None:
+            proof["draft"] = self.draft
         if method.startswith("Model "):
+            proof["credit"] = "fallback"
             reward = "Rules fallback · no credit"
             if method.startswith("Model mismatch"):
                 total = agent.corrections.get(role, 0) + 1
@@ -810,7 +932,12 @@ class Engine:
         elif credit not in self.rewarded:
             self.rewarded.add(credit)
             run["credits"].append(credit)
-            reward = self.adjust(agent.name, 2, role)
+            points = 1 if family in self.families else 2
+            self.families.add(family)
+            proof["credit"] = "related" if points == 1 else "new"
+            reward = ("Related batch · " if points == 1 else "") + self.adjust(
+                agent.name, points, role
+            )
         else:
             reward = "Repeat work · no extra credit"
         if role == "audit":
@@ -853,12 +980,27 @@ class Engine:
                 agent = await self.partner(requester, index)
                 if agent is None:
                     continue
-                fault = role == "audit" and self.fault
+                fault = (role == "audit" and self.fault) or run["faults"].get(
+                    agent.name
+                ) == "armed"
                 output = await self.work(
                     agent, role, data, truth[role], requester, fault
                 )
                 if fault:
                     self.fault = False
+                    label = (
+                        agent.name
+                        if agent.name in run["faults"]
+                        else "selected auditor"
+                    )
+                    if run["faults"][label] == "armed":
+                        run["faults"][label] = "prevented"
+                        self.emit(
+                            "System",
+                            "control",
+                            "Fault prevented",
+                            agent.name + " became ineligible before submitting work.",
+                        )
                 if output is not None:
                     break
                 self.excluded.add(agent.name)

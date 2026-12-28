@@ -2,7 +2,8 @@
 
 from random import Random
 
-from mesh import BATCHES, ground_truth
+from mesh import BATCHES, extract, ground_truth, registry
+from protocol import fingerprint
 
 ROLES = ("extract", "audit", "report")
 
@@ -104,3 +105,54 @@ def planned(agents):
         pool = candidates(agents, index, team)
         team.append(next((r["name"] for r in pool if not r["reason"]), None))
     return team
+
+
+def workload(name, role, lines):
+    """Reordering groups does not change the payout. The first copy always matters."""
+    groups = {}
+    for row in extract(lines):
+        groups.setdefault(row["id"], []).append((row["vendor"], row["amount"]))
+    identity = {key: [rows[0], sorted(rows[1:])] for key, rows in groups.items()}
+    return fingerprint([name, role, identity]), fingerprint(
+        [name, role, sorted(groups)]
+    )
+
+
+def judge_registry(options):
+    """A challenge can only customize known test identities and their existing skills."""
+    agents = registry()
+    config = options.get("workers", {})
+    if not isinstance(config, dict) or options.get("prediction", "unsure") not in (
+        "unsure",
+        "clean",
+        "recovered",
+        "failed",
+        "prevented",
+    ):
+        raise ValueError("Invalid challenge")
+    for name, setting in config.items():
+        if name not in agents or name == "Vex" or not isinstance(setting, dict):
+            raise ValueError("Unknown worker")
+        a = agents[name]
+        a.online = setting.get("online", True)
+        if type(a.online) is not bool or type(setting.get("fault", False)) is not bool:
+            raise ValueError("Invalid worker switch")
+        a.score = integer(setting.get("score", a.score), 0, 100)
+        a.reputation = dict.fromkeys(a.skills, a.score)
+        skills = setting.get("skills", {})
+        if not isinstance(skills, dict) or not set(skills) <= set(a.skills):
+            raise ValueError("Unknown skill")
+        a.skills.update({k: integer(v, 1, 100) for k, v in skills.items()})
+    return agents
+
+
+def outcome(run):
+    if run["status"] == "stopped":
+        return "interrupted"
+    if run["status"] == "failed":
+        return "failed"
+    if run["blocked"]:
+        return "recovered" if run["result"] else "blocked"
+    if run.get("faults"):
+        return "prevented"
+    return "clean"

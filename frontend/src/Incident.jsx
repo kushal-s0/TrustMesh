@@ -3,12 +3,25 @@ import { Download, ShieldCheck, ArrowRight } from "lucide-react";
 import { money } from "./Network";
 
 export function Incident({ run, view }) {
+  const insider = run.insider || "Atlas";
   const stages = [
     ["Earn trust", (e) => e.kind === "practice"],
     ["Quarantine", (e) => e.kind === "block"],
-    ["Reassign", (e) => e.kind === "route" && e.title.endsWith(" Nova")],
-    ["Reconcile", (e) => e.kind === "pass" && e.actor === "Echo"],
-    ["Review", (e) => e.title === "Review Atlas recovery"],
+    [
+      "Reassign",
+      (e) =>
+        e.kind === "route" &&
+        e.evidence?.role === "audit" &&
+        (e.evidence.selected || e.title.split(" selected ")[1]) !== insider,
+    ],
+    [
+      "Reconcile",
+      (e) => e.kind === "pass" && e.evidence?.packet?.role === "report",
+    ],
+    [
+      "Review",
+      (e) => e.evidence?.recovery_prompt || e.title === "Review Atlas recovery",
+    ],
   ];
   const live = run.status === "running";
   return (
@@ -17,7 +30,7 @@ export function Incident({ run, view }) {
         <b>Insider threat</b>
         <small>
           {live
-            ? "Sandbox · Atlas " + run.scores.Atlas
+            ? "Sandbox · " + insider + " " + run.scores[insider]
             : (run.recovery || "Challenge interrupted") +
               " · Live scores unchanged"}
         </small>
@@ -123,6 +136,8 @@ export function IncidentDownload({ run }) {
         money(run.result.held)
       : "",
     run.recovery || "",
+    run.outcome || "",
+    ...Object.entries(run.faults || {}).map(([n, v]) => n + " · " + v),
     "## Score changes",
     ...Object.keys(run.scores)
       .filter((k) => run.before[k] !== run.scores[k])

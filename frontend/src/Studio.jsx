@@ -432,7 +432,15 @@ export function Playground({
   );
 }
 
-export function Lab({ choose, locked, post, latest, results, setResults }) {
+export function Lab({
+  choose,
+  judge,
+  locked,
+  post,
+  latest,
+  results,
+  setResults,
+}) {
   const [checking, setChecking] = useState(false);
   const passed = results?.filter((r) => r.passed).length;
   const check = async () => {
@@ -451,8 +459,8 @@ export function Lab({ choose, locked, post, latest, results, setResults }) {
           <small>FEATURED CHALLENGE　 /　 ISOLATED RUN</small>
           <h2>Insider threat</h2>
           <p>
-            Atlas earns your trust, then signs a false audit. Watch Nova take
-            over and decide whether Atlas can return.
+            A trusted auditor signs a false report. Watch another agent take
+            over, then decide whether to allow a recovery test.
           </p>
         </div>
         <button disabled={locked} onClick={() => choose("insider")}>
@@ -460,6 +468,11 @@ export function Lab({ choose, locked, post, latest, results, setResults }) {
           Start challenge
         </button>
       </section>
+      <button className="launchJudge panel" onClick={judge}>
+        <Dices /> Judge Challenge{" "}
+        <small>Set the skills, pick the faults and predict the outcome.</small>
+        <ArrowRight />
+      </button>
       <div className="labgrid">
         <section className="panel optionsPanel">
           <div className="row">

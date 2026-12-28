@@ -41,6 +41,7 @@ BATCHES = {
     ),
 }
 SCENARIOS = {
+    "judge": "Judge Challenge",
     "audit": "Invoice audit",
     "impersonation": "Impersonation",
     "reviews": "Fake reviews",

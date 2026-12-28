@@ -1,3 +1,4 @@
+import { workerName } from "./Judge";
 import React, { useState, useEffect } from "react";
 import { Pause, Play, SkipBack, SkipForward, RotateCcw } from "lucide-react";
 import { Feed, MapPanel, money } from "./Network";
@@ -41,7 +42,7 @@ export default function Demo({ recording }) {
     selection: lastRoute
       ? {
           role: lastRoute.evidence.role,
-          name: lastRoute.title.split(" selected ")[1],
+          name: workerName(lastRoute),
         }
       : null,
   };

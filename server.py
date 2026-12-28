@@ -12,6 +12,7 @@ from engine import Engine
 from mesh import encode
 from policy import preview
 from safety import suite
+from verify import inspect_run
 
 WEB = Path(__file__).parent / "web"
 
@@ -80,6 +81,13 @@ def application(engine, offline=False):
         for run in engine.history:
             if run["id"] == request.match_info["id"]:
                 return web.json_response(run)
+        raise web.HTTPNotFound()
+
+    @routes.get("/api/verify/{id}")
+    async def verify(request):
+        for run in engine.history:
+            if run["id"] == request.match_info["id"]:
+                return web.json_response(inspect_run(run))
         raise web.HTTPNotFound()
 
     @routes.post("/api/run")

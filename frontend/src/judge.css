@@ -1,0 +1,535 @@
+.launchJudge,
+.jxHead,
+.jperson,
+.jfield,
+.quick,
+.jresult,
+.jlink,
+.jinspect h4,
+.jverify small,
+.juryHero small,
+.quick button,
+.jfault {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.launchJudge {
+  margin-top: 14px;
+  width: 100%;
+  padding: 17px 24px;
+  color: var(--blue);
+  font-weight: 680;
+}
+.launchJudge:hover,
+.jc:hover {
+  border-color: var(--blue);
+}
+.launchJudge svg:last-child,
+.jpower,
+.jfault i,
+.jb b {
+  margin-left: auto;
+}
+.launchJudge small {
+  font-weight: 450;
+}
+.juryHero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 29px 34px;
+  border-radius: 22px;
+  color: white;
+  background:
+    radial-gradient(ellipse at 80% -30%, #5d48dd, transparent 62%),
+    linear-gradient(110deg, #101934 30%, #152862);
+}
+.juryHero:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: radial-gradient(#bbcaff45 1px, transparent 1.2px) center / 21px
+    21px;
+  mask-image: linear-gradient(100deg, transparent 40%, black);
+}
+.juryHero small,
+.jresult small:first-child {
+  color: #a6dafe;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+}
+.juryHero h2 {
+  color: white;
+  font-size: clamp(24px, 3vw, 38px);
+  letter-spacing: -0.045em;
+  margin: 9px 0 5px;
+}
+.juryHero p {
+  max-width: min(53%, 570px);
+  color: #d7e1fc;
+  line-height: 1.6;
+  margin: 0 0 19px;
+}
+.quick {
+  flex-wrap: wrap;
+}
+.quick button {
+  padding: 8px 12px;
+  border: 1px solid #ebedff52;
+  background: #ffffff12;
+  border-radius: 20px;
+  font-size: 12px;
+  color: white;
+  font-weight: 600;
+}
+.quick button:hover {
+  background: #ffffff30;
+}
+.constellation {
+  position: absolute;
+  right: 6%;
+  top: 50%;
+  width: 32%;
+  height: 0;
+  z-index: -1;
+}
+.constellation:before,
+.constellation:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px dashed #b5c8ff83;
+  aspect-ratio: 1;
+  border-radius: 100%;
+  transform: translateY(-50%);
+}
+.constellation:after {
+  inset: 15%;
+  box-shadow: 0 0 0 23px #9b9dff16;
+}
+.constellation .bot {
+  width: 36%;
+  height: auto;
+  position: absolute;
+  transform: translateY(-45%);
+  filter: drop-shadow(0 12px 16px #050a4a85);
+}
+.constellation .bot:nth-child(2) {
+  width: 46%;
+  left: 27%;
+  z-index: 1;
+  transform: translateY(-57%);
+}
+.constellation .bot:last-child {
+  left: 65%;
+}
+.juryGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 29%);
+  gap: 22px;
+  align-items: start;
+  margin-top: 22px;
+}
+.jxHead,
+.jresult,
+.jfield {
+  justify-content: space-between;
+}
+.jxHead h2,
+.jresult h2 {
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+.jxHead {
+  margin: 6px 0 16px;
+}
+.jworkers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+}
+.jc {
+  padding: 15px;
+  transition: border 0.2s;
+}
+.jc.armed {
+  border-color: #fb99a8;
+  box-shadow: inset 0 3px #fc879a;
+}
+.jc.sleep .jperson .bot,
+.jc.sleep .jrange {
+  filter: grayscale(1);
+  opacity: 0.57;
+}
+.jperson {
+  margin-bottom: 14px;
+}
+.jperson .bot {
+  width: 47px;
+  height: 47px;
+}
+.jperson b {
+  font-size: 16px;
+}
+.jperson small {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+}
+.jpower {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  color: var(--muted);
+  background: var(--soft);
+  border-radius: 50%;
+}
+.jpower[aria-pressed="true"] {
+  color: #01835b;
+  background: #cff9eb;
+}
+.jrange {
+  display: grid;
+  grid-template-columns: 45px minmax(0, 1fr) 27px;
+  gap: 7px;
+  align-items: center;
+  margin: 12px 0;
+  font-size: 12px;
+  text-transform: capitalize;
+  color: var(--sub);
+}
+.jrange b {
+  text-align: right;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.jury input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--blue);
+  height: 6px;
+  cursor: pointer;
+}
+.jfault {
+  justify-content: flex-start;
+  background: var(--soft);
+  width: 100%;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 12px;
+  font-weight: 610;
+  color: var(--sub);
+}
+.jfault i {
+  width: 23px;
+  height: 14px;
+  border-radius: 12px;
+  background: #9daac0;
+  padding: 3px;
+}
+.jfault i:before {
+  content: "";
+  display: block;
+  background: white;
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+}
+.jfault[aria-pressed="true"] {
+  background: #fff0f2;
+  color: #ba2044;
+}
+.jfault[aria-pressed="true"] i {
+  background: #df345d;
+}
+.jfault[aria-pressed="true"] i:before {
+  margin-left: auto;
+}
+.jsetup,
+.jresult {
+  padding: 22px;
+}
+.jsetup hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 18px 0;
+}
+.jsetup h3,
+.jfield,
+.jb {
+  font-size: 13px;
+  font-weight: 620;
+}
+.jlink {
+  font-weight: 650;
+  color: var(--blue);
+  font-size: 13px;
+}
+.jfield input {
+  width: 115px;
+  text-align: right;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--soft);
+  color: var(--ink);
+}
+.jsizes,
+.jpred,
+.jagents {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 14px 0;
+}
+.jpred {
+  grid-template-columns: 1fr 1fr;
+}
+.jagents {
+  display: flex;
+  flex-wrap: wrap;
+}
+.jsizes button,
+.jpred button,
+.jagents button {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 580;
+  padding: 10px 2px;
+}
+.jagents button {
+  padding: 8px 12px;
+}
+.jury button[aria-pressed="true"]:not(.jpower, .jfault),
+.jagents button[aria-pressed="true"] {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--wash);
+}
+.jb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 11px;
+  margin: 19px 0;
+}
+.jsetup > small,
+.jhint,
+.jpaper small {
+  display: block;
+  margin: 13px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.jsetup > small {
+  text-align: center;
+}
+.jresult {
+  margin: 15px 0;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  background: linear-gradient(104deg, var(--surface) 53%, var(--wash));
+}
+.jresult h2 {
+  margin: 6px 0;
+}
+.jresult small:first-child,
+.jresult b {
+  color: var(--blue);
+}
+.jresult p {
+  line-height: 1.5;
+  margin: 8px 0;
+  color: var(--sub);
+}
+.jresult span {
+  display: inline-block;
+  margin: 4px 6px 0 0;
+  color: var(--ink);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 570;
+  padding: 6px 10px;
+  border-radius: 16px;
+}
+.jresult > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+.jresult .jlink {
+  min-height: 42px;
+}
+.jverify {
+  margin: 15px 0;
+  max-width: 440px;
+}
+.jresult .jverify {
+  margin: 0;
+}
+.jverify h4 {
+  margin: 12px 0 6px;
+}
+.jverify small {
+  margin: 5px 0;
+  line-height: 1.45;
+  color: var(--sub);
+}
+.jverify p,
+.jpaper p {
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 10px 0 0;
+}
+.jverify small svg,
+.jgood {
+  color: var(--green);
+}
+.jpaper {
+  background: var(--soft);
+  padding: 16px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.jpaper pre {
+  white-space: pre-wrap;
+  max-height: 200px;
+  overflow: auto;
+  font-size: 12px;
+}
+@media (min-width: 961px) {
+  .shell nav button:last-child {
+    font-weight: 750;
+    color: var(--blue);
+  }
+  .shell .bar {
+    gap: clamp(12px, 1.6vw, 28px);
+  }
+  .shell nav {
+    gap: clamp(10px, 1.15vw, 20px);
+  }
+}
+@media (min-width: 961px) and (max-width: 1420px) {
+  .shell nav svg {
+    display: none;
+  }
+}
+@media (max-width: 1130px) {
+  .jworkers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jsetup {
+    padding: 17px;
+  }
+}
+@media (max-width: 840px) {
+  .juryGrid {
+    grid-template-columns: 1fr;
+  }
+  .juryHero p {
+    max-width: 68%;
+  }
+  .constellation {
+    right: 2%;
+    width: 26%;
+  }
+}
+@media (max-width: 565px) {
+  .shell:not(.present) nav {
+    grid-template-columns: repeat(4, 1fr);
+    column-gap: 4px;
+  }
+  .shell nav button {
+    font-size: 11px;
+  }
+  .launchJudge small,
+  .constellation {
+    display: none;
+  }
+  .juryHero {
+    padding: 22px;
+  }
+  .juryHero p {
+    max-width: 100%;
+  }
+  .jworkers {
+    gap: 8px;
+  }
+  .jc {
+    padding: 10px;
+  }
+  .jperson .bot {
+    width: 31px;
+    height: 36px;
+  }
+  .jperson {
+    gap: 4px;
+  }
+  .jpower {
+    width: 24px;
+    height: 24px;
+  }
+  .jperson b {
+    font-size: 14px;
+  }
+  .jperson small {
+    font-size: 10px;
+  }
+  .jrange {
+    font-size: 11px;
+    gap: 3px;
+    grid-template-columns: 36px minmax(0, 1fr) 22px;
+  }
+  .jfault {
+    gap: 5px;
+    font-size: 11px;
+    padding: 8px;
+  }
+  .jxHead h2 {
+    font-size: 16px;
+  }
+  .jxHead small {
+    font-size: 10px;
+  }
+  .jresult {
+    padding: 15px;
+  }
+}
+@media (max-width: 350px) {
+  .jworkers {
+    grid-template-columns: 1fr;
+  }
+}
+.jinspect .jpaper details {
+  margin-top: 12px;
+}
+.jinspect .jpaper summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+}
+.jpaper pre {
+  padding: 12px;
+  background: var(--surface);
+  border-radius: 10px;
+}
+.jresult > div:last-child {
+  max-width: 100%;
+}
+.jverify {
+  overflow-wrap: anywhere;
+}
+.jsetup button:focus-visible,
+.jury button:focus-visible,
+.jverify button:focus-visible {
+  outline: 3px solid #7195fa;
+  outline-offset: 2px;
+}

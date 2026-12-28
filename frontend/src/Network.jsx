@@ -100,10 +100,13 @@ export function MapPanel({
     (head?.actor === "Vex" ||
       head?.kind === "attack" ||
       head?.kind === "block" ||
-      ((run.options?.fault || run.isolated) &&
-        head?.evidence?.role === "audit" &&
-        head.kind === "work" &&
-        !run.blocked));
+      (head?.kind === "work" &&
+        (run.faults?.[head.actor] === "armed" ||
+          (run.faults?.["selected auditor"] === "armed" &&
+            head.evidence?.role === "audit") ||
+          (run.scenario === "insider" &&
+            head.actor === run.insider &&
+            !run.blocked))));
   const defaults = plan || agents.slice(0, 3).map((a) => a.name);
   const roles = ["extract", "audit", "report"];
   const choices = roles.map((r, i) => {

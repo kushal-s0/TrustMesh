@@ -83,10 +83,31 @@
     await has("Output rejected by source check");
     pass("Signed evidence and exports");
     await click("Close");
+    await click("Verify evidence");
+    await has("Evidence verified");
+    pass("Live verification");
+    await click("Judge");
+    await click("Double fault");
+    await click("Recovered");
+    await click("Run challenge");
+    await has("Prediction matched");
+    await has("Scout · blocked");
+    await has("Atlas · blocked");
+    pass("Judge challenge");
+    await click("Inspect run");
+    await has("AI Decision Inspector");
+    await click("Close");
     await click("Run history");
     await find(".history button");
     pass("History");
     frame.style.width = "390px";
+    await click("Judge");
+    await find(".jury");
+    await wait(
+      () => doc().documentElement.scrollWidth <= frame.clientWidth,
+      "challenge mobile fit",
+    );
+    pass("Judge mobile fit");
     await click("Attack Lab");
     await find(".insider");
     await wait(

@@ -1,3 +1,4 @@
+import { Judge, Summary, initialChallenge } from "./Judge";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -40,6 +41,7 @@ import Demo from "./Demo";
 import "./style.css";
 import "./details.css";
 import "./studio.css";
+import "./judge.css";
 
 const nav = [
   ["Overview", LayoutDashboard],
@@ -48,6 +50,7 @@ const nav = [
   ["Analytics", ChartNoAxesCombined],
   ["Run history", History],
   ["Playground", FlaskConical],
+  ["Judge", ShieldCheck],
 ];
 function App() {
   const [data, update] = useState(null);
@@ -70,6 +73,7 @@ function App() {
   const [results, setResults] = useState();
   const [dark, setDark] = useState(localStorage.getItem("theme") === "dark");
   const [present, presenting] = useState(false);
+  const [experiment, editExperiment] = useState(null);
   const [review, reviewAll] = useState(false);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -267,6 +271,7 @@ function App() {
                 "Trust analytics",
                 "Run history",
                 "Playground",
+                "Judge Challenge",
               ][page]
             }
           </h1>
@@ -316,12 +321,12 @@ function App() {
               <div>
                 <h2>
                   {run.pending.recovery
-                    ? "Should Atlas earn access again?"
+                    ? `Should ${run.pending.name} earn access again?`
                     : `Approve ${run.pending.name} for ${run.pending.role}?`}
                 </h2>
                 <small>
                   {run.pending.recovery
-                    ? "Nova completed the audit. A fresh signed test can restore access. The trust penalty stays."
+                    ? `${run.team[1]} completed the audit. A fresh signed test can restore access. The trust penalty stays.`
                     : `${run.pending.tier} · ${run.source.label} · expected hold ${money(run.source.expected.held)}`}
                 </small>
               </div>
@@ -360,16 +365,17 @@ function App() {
                       .map((n) => (
                         <React.Fragment key={n}>
                           {n} trust {run.before[n]} →{" "}
-                          {run.isolated && n === "Atlas" && (
-                            <>
-                              {
-                                run.events.findLast(
-                                  (e) => e.kind === "practice",
-                                )?.scores.Atlas
-                              }{" "}
-                              →{" "}
-                            </>
-                          )}
+                          {run.scenario === "insider" &&
+                            n === (run.insider || "Atlas") && (
+                              <>
+                                {
+                                  run.events.findLast(
+                                    (e) => e.kind === "practice",
+                                  )?.scores[n]
+                                }{" "}
+                                →{" "}
+                              </>
+                            )}
                           {run.scores[n]} ·{" "}
                         </React.Fragment>
                       ))}
@@ -385,7 +391,18 @@ function App() {
                 </b>
               </button>
             )}
-            {run?.isolated && <Incident run={run} view={view} />}
+            {run && (
+              <Summary
+                key={run.id}
+                run={run}
+                view={view}
+                again={() => {
+                  editExperiment(run.options);
+                  goto(6);
+                }}
+              />
+            )}
+            {run?.scenario === "insider" && <Incident run={run} view={view} />}
             <div className="workspace">
               <MapPanel
                 agents={agents}
@@ -431,12 +448,24 @@ function App() {
             to return to live profiles.
           </p>
         )}
+        {page === 6 && (
+          <Judge
+            agents={agents}
+            defaults={data.defaults}
+            settings={experiment || initialChallenge(data.defaults)}
+            setSettings={editExperiment}
+            start={start}
+            locked={locked}
+            mode={mode}
+          />
+        )}
         {page === 1 && !(active && run.isolated) && (
           <Roster agents={agents} onPerson={onPerson} configure={configure} />
         )}
         {page === 2 && (
           <Lab
             choose={challenge}
+            judge={() => goto(6)}
             locked={locked}
             post={post}
             latest={history.find((r) => r.comparison)}
@@ -447,7 +476,9 @@ function App() {
         {page === 3 && !(active && run.isolated) && (
           <Analytics
             agents={agents}
-            history={history.filter((r) => r.scenario !== "insider")}
+            history={history.filter(
+              (r) => !["judge", "insider"].includes(r.scenario),
+            )}
             onPerson={onPerson}
           />
         )}
@@ -481,7 +512,9 @@ function App() {
                   <div>
                     <b>
                       {r.title}
-                      {r.scenario === "insider" ? " · Sandbox" : ""}
+                      {["insider", "judge"].includes(r.scenario)
+                        ? " · Sandbox"
+                        : ""}
                     </b>
                     <small>
                       {r.label || batches[r.batch]?.[0]} ·{" "}

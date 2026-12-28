@@ -1,3 +1,4 @@
+import { Verification, Inspector, Summary, workerName } from "./Judge";
 import { MessageInspector, IncidentDownload } from "./Incident";
 import React, { useEffect, useState, useRef } from "react";
 import {
@@ -331,10 +332,14 @@ export function Replay({ run, initial, batches }) {
         )}
       </div>
       {e.evidence?.candidates && (
-        <Candidates
-          selection={{ ...e.evidence, name: e.title.split(" selected ")[1] }}
-        />
+        <Candidates selection={{ ...e.evidence, name: workerName(e) }} />
       )}
+      {done && run.scenario === "judge" ? (
+        <Summary run={run} />
+      ) : (
+        done && <Verification run={run} />
+      )}
+      {done && <Inspector run={run} />}
       <MessageInspector run={run} idx={idx} move={move} />
       {done && <Comparison item={run.comparison} />}
       {e.evidence && Object.keys(e.evidence).length > 0 && (
